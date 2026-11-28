@@ -166,3 +166,47 @@ func (r *failDataReader) ReadAt(p []byte, off int64) (int, error) {
 func binaryTotalSize(b []byte) uint32 {
 	return uint32(b[4])<<24 | uint32(b[5])<<16 | uint32(b[6])<<8 | uint32(b[7])
 }
+
+func TestStoredSize(t *testing.T) {
+	if got := (&FITImage{Data: []byte{1, 2, 3}, Size: 9}).StoredSize(); got != 3 {
+		t.Errorf("with Data: %d", got)
+	}
+	if got := (&FITImage{Size: 5}).StoredSize(); got != 5 {
+		t.Errorf("external: %d", got)
+	}
+}
+
+func TestParseFITReaderRefusesWhatItCannotRead(t *testing.T) {
+	good, err := WriteFIT(fitCase())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseFITReader(bytes.NewReader(good), -1); err == nil {
+		t.Error("a negative size was accepted")
+	}
+	// The header cannot be read.
+	if _, err := ParseFITReader(&failDataReader{b: good}, int64(len(good))); err == nil || errors.Is(err, ErrSyntax) {
+		t.Errorf("a reader that fails at once: %v", err)
+	}
+	// The file is shorter than it was said to be.
+	if _, err := ParseFITReader(bytes.NewReader(good[:4]), int64(len(good))); err == nil {
+		t.Error("a file shorter than its size was accepted")
+	}
+	// The header reads, the structure does not.
+	if _, err := ParseFITReader(&failDataReader{b: good, ok: 8}, int64(len(good))); err == nil || errors.Is(err, ErrSyntax) {
+		t.Errorf("a reader that fails after the header: %v", err)
+	}
+	// The structure is shorter than totalsize says.
+	if _, err := ParseFITReader(bytes.NewReader(good[:len(good)-1]), int64(len(good))); err == nil {
+		t.Error("a file shorter than its totalsize was accepted")
+	}
+	// A file of fewer than 8 bytes is fdt's to refuse.
+	if _, err := ParseFITReader(bytes.NewReader(good[:5]), 5); !errors.Is(err, ErrSyntax) && !errors.Is(err, ErrRange) {
+		t.Errorf("a 5-byte file: %v", err)
+	}
+	// External data with no file behind it.
+	f := &FIT{}
+	if _, err := f.ReadData(&FITImage{Name: "x", Size: 3}); !errors.Is(err, ErrSyntax) {
+		t.Errorf("ReadData without a file: %v", err)
+	}
+}
