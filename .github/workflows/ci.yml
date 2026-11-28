@@ -285,6 +285,10 @@ jobs:
           uptime
           taskset -c 0 "$RUNNER_TEMP/bench" -objcopy "$(command -v objcopy)" -mkimage "$(command -v mkimage)" -dumpimage "$(command -v dumpimage)" -fwimg "$RUNNER_TEMP/fwimg" -uf2conv "$RUNNER_TEMP/uf2/uf2conv.py" -hello "$RUNNER_TEMP/hello" -cobra "$RUNNER_TEMP/cobraonly" -rounds 60 | tee "$RUNNER_TEMP/bench.md"
           cat "$RUNNER_TEMP/bench.md" >> "$GITHUB_STEP_SUMMARY"
+          # The table as an annotation too: the job summary is not in the REST
+          # API, an annotation is (check-runs/<job>/annotations).
+          T="$(cat "$RUNNER_TEMP/bench.md")"
+          echo "::notice title=bench table::${T//$'\n'/%0A}"
       # Where the time above a cobra root that does nothing goes
       # (go-binfmt/fwimg#2): the steps of one cold fwimg process, then what
       # each import and each way of doing the I/O adds to cobraonly.
@@ -327,3 +331,5 @@ jobs:
             -cmd "+ import fwimg library=$RUNNER_TEMP/v-fwimglib $RUNNER_TEMP/in.elf $RUNNER_TEMP/o12 $N" \
             -cmd "hello=$RUNNER_TEMP/hello" | tee "$RUNNER_TEMP/ablation.md"
           { echo; cat "$RUNNER_TEMP/phases.md"; echo; cat "$RUNNER_TEMP/ablation.md"; } >> "$GITHUB_STEP_SUMMARY"
+          T="$(cat "$RUNNER_TEMP/phases.md" "$RUNNER_TEMP/ablation.md"; for f in fwimg fwimg-cgo hello cobraonly; do file "$RUNNER_TEMP/$f"; done)"
+          echo "::notice title=ablation table::${T//$'\n'/%0A}"
