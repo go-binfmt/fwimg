@@ -639,8 +639,6 @@ func (f *FIT) Verify(o FITVerifyOptions) error {
 
 // Names as U-Boot prints them for a FIT (boot/image-fit.c and image.c).
 var (
-	fitArchNames = map[string]string{"arm": "ARM", "arm64": "AArch64", "x86": "Intel x86", "x86_64": "AMD x86_64",
-		"riscv": "RISC-V", "mips": "MIPS", "ppc": "PowerPC", "loongarch": "LoongArch"}
 	fitOSNames = map[string]string{"linux": "Linux", "u-boot": "U-Boot", "openbsd": "OpenBSD", "netbsd": "NetBSD",
 		"freebsd": "FreeBSD", "vxworks": "VxWorks", "rtems": "RTEMS", "arm-trusted-firmware": "ARM Trusted Firmware",
 		"opensbi": "RISC-V OpenSBI"}
@@ -685,7 +683,7 @@ func (f *FIT) Listing() string {
 		fmt.Fprintf(&b, "  Data Size:    %s\n", sizeText(uint32(len(im.Data))))
 		switch im.Type {
 		case "kernel", "ramdisk", "flat_dt", "firmware", "standalone":
-			fmt.Fprintf(&b, "  Architecture: %s\n", fitName(fitArchNames, im.Arch, "Unknown Architecture"))
+			fmt.Fprintf(&b, "  Architecture: %s\n", fitArchLong(im.Arch, "Unknown Architecture"))
 		}
 		switch im.Type {
 		case "kernel", "ramdisk", "firmware":
@@ -736,28 +734,4 @@ func (f *FIT) Listing() string {
 		list("Loadables:", c.Ref("loadables"))
 	}
 	return b.String()
-}
-
-// FITArchName is the FIT "arch" string of a uImage architecture code ("" for
-// one the FIT specification does not name here).
-func FITArchName(code byte) string {
-	switch code {
-	case 2:
-		return "arm"
-	case 3:
-		return "x86"
-	case 5:
-		return "mips"
-	case 7:
-		return "ppc"
-	case 22:
-		return "arm64"
-	case 24:
-		return "x86_64"
-	case 26:
-		return "riscv"
-	case 27:
-		return "loongarch"
-	}
-	return ""
 }

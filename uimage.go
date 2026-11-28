@@ -145,8 +145,6 @@ func (h *UImageHeader) asMulti() *UImageHeader {
 var (
 	uimageOS = map[byte]string{0: "Invalid OS", 1: "OpenBSD", 2: "NetBSD", 3: "FreeBSD", 5: "Linux", 14: "VxWorks",
 		17: "U-Boot", 18: "RTEMS", 25: "ARM Trusted Firmware", 27: "RISC-V OpenSBI"}
-	uimageArch = map[byte]string{0: "Invalid Architecture", 2: "ARM", 3: "Intel x86", 5: "MIPS", 7: "PowerPC",
-		22: "AArch64", 24: "AMD x86_64", 26: "RISC-V", 27: "LoongArch"}
 	uimageType = map[byte]string{0: "Invalid Image", 1: "Standalone Program", 2: "Kernel Image", 3: "RAMDisk Image",
 		4: "Multi-File Image", 5: "Firmware", 6: "Script", 7: "Filesystem Image", 8: "Flat Device Tree"}
 	uimageComp = map[byte]string{0: "uncompressed", 1: "gzip", 2: "bzip2", 3: "lzma", 4: "lzo", 5: "lz4", 6: "zstd"}
@@ -180,7 +178,7 @@ func (h *UImageHeader) Listing(components [][]byte) string {
 		comp += " compressed" // U-Boot: "(gzip compressed)", "(uncompressed)"
 	}
 	fmt.Fprintf(&b, "Image Type:   %s %s %s (%s)\n",
-		nameOr(uimageArch, h.Arch, "Unknown Architecture"), nameOr(uimageOS, h.OS, "Unknown OS"),
+		uimageArchName(h.Arch), nameOr(uimageOS, h.OS, "Unknown OS"),
 		nameOr(uimageType, h.Type, "Unknown Image"), comp)
 	fmt.Fprintf(&b, "Data Size:    %s\n", sizeText(h.Size))
 	fmt.Fprintf(&b, "Load Address: %08x\n", h.Load)
