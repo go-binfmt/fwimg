@@ -119,12 +119,13 @@ func noPanic(t *testing.T, what string, f func()) {
 	f()
 }
 
-// A uImage for an architecture the FIT specification has no name for cannot
-// become a FIT, and the refusal says which code.
+// A uImage for an architecture U-Boot's uimage_arch table has no row for (13,
+// IH_ARCH_NIOS, is in the enum only) cannot become a FIT, and the refusal says
+// which code.
 func TestFITUnnamedArch(t *testing.T) {
-	in := uimageFile(t, []byte("data"), fwimg.UImageOptions{Arch: 4, Load: 0x100, Entry: 0x100})
+	in := uimageFile(t, []byte("data"), fwimg.UImageOptions{Arch: 13, Load: 0x100, Entry: 0x100})
 	_, _, err := runCmd(t, "-O", "fit", "-o", filepath.Join(t.TempDir(), "o.fit"), in)
-	if err == nil || !strings.Contains(err.Error(), "architecture code 4 has no FIT name") || !errors.As(err, new(usageErr)) {
+	if err == nil || !strings.Contains(err.Error(), "architecture code 13 has no FIT name") || !errors.As(err, new(usageErr)) {
 		t.Fatalf("error %v", err)
 	}
 }

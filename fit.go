@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"math"
 	"slices"
 	"strings"
@@ -54,7 +55,7 @@ type FITImage struct {
 	Arch        string // arm, arm64, x86_64, riscv, ...; may be empty
 	OS          string // linux, u-boot, ...; may be empty
 	Comp        string // none, gzip, lz4, ...; "none" when empty on writing
-	Data        []byte // the stored bytes; for a parsed FIT a view of its input
+	Data        []byte // the stored bytes; for a parsed FIT a view of its input (nil for external data of a ParseFITReader FIT: see ReadData)
 	Load, Entry uint64
 	HasLoad     bool
 	HasEntry    bool
@@ -62,6 +63,19 @@ type FITImage struct {
 	// Reader only.
 	External   bool     // the data lies after the structure (data-offset or data-position)
 	Signatures []string // names of signature-* children
+	// Size is the number of stored bytes of a parsed image, whether or not Data
+	// holds them. WriteFIT ignores it.
+	Size uint64
+	off  uint64 // file offset of external data
+}
+
+// StoredSize is the number of stored bytes: len(Data), or Size for a parsed
+// image whose external data has not been read.
+func (im *FITImage) StoredSize() uint64 {
+	if im.Data != nil {
+		return uint64(len(im.Data))
+	}
+	return im.Size
 }
 
 // FITConfig is a node of /configurations. Refs holds every property that names
@@ -103,6 +117,27 @@ type FIT struct {
 	Default     string
 	// StructSize is the totalsize of the devicetree blob.
 	StructSize uint32
+	src        io.ReaderAt // where a ParseFITReader FIT reads external data from
+}
+
+// ReadData returns the stored bytes of an image of f: Data when it holds them,
+// else the external data read from the file ParseFITReader was given. The
+// bytes are fresh, so a caller can drop them after use.
+func (f *FIT) ReadData(im *FITImage) ([]byte, error) {
+	if im.Data != nil || im.Size == 0 {
+		return im.Data, nil
+	}
+	if f.src == nil {
+		return nil, fitErr("image %q: its external data was not read and there is no file to read it from", im.Name)
+	}
+	buf := make([]byte, im.Size)
+	if n, err := f.src.ReadAt(buf, int64(im.off)); n < len(buf) {
+		if err == nil {
+			err = io.ErrUnexpectedEOF
+		}
+		return nil, fmt.Errorf("fit: %w: image %q: %d bytes at %d: %w", ErrRange, im.Name, im.Size, im.off, err)
+	}
+	return buf, nil
 }
 
 // Image returns the image called name, or nil.
@@ -422,11 +457,64 @@ func optString(n *fdt.Node, name string) string {
 // Verify. The images' Data are views of data, which must not change while the
 // FIT is in use.
 func ParseFIT(data []byte) (*FIT, error) {
-	t, err := fdt.ParseShared(data)
+	return parseFIT(data, uint64(len(data)), func(lo, n uint64) []byte { return data[lo : lo+n : lo+n] })
+}
+
+// ParseFITReader is ParseFIT over a file of size bytes that it does not read
+// whole: it reads the 8 bytes that say how long the devicetree blob is, then
+// the blob (its totalsize bytes), and leaves external data where it is, for
+// (*FIT).ReadData and Verify to read one image at a time. The Data of an
+// external image is therefore nil and its Size says how long it is; a FIT
+// whose images are embedded (mkimage without -E) has the data inside the blob,
+// so it reads all of it: pass a memory-mapped file, as `fwimg info` does, to
+// leave those pages untouched. Every refusal ParseFIT makes is made here too,
+// on the same inputs. r must stay readable for as long as the FIT is used.
+func ParseFITReader(r io.ReaderAt, size int64) (*FIT, error) {
+	if size < 0 {
+		return nil, fitErr("negative file size %d", size)
+	}
+	var h [8]byte
+	if n, err := r.ReadAt(h[:], 0); n < len(h) && size >= int64(len(h)) {
+		if err == nil {
+			err = io.ErrUnexpectedEOF
+		}
+		return nil, fmt.Errorf("fit: %w", err)
+	}
+	// A short file, a wrong magic or a totalsize past the end is fdt's to
+	// refuse, on the bytes there are: the same error ParseFIT gives.
+	total := int64(len(h))
+	if size >= int64(len(h)) {
+		total = int64(binary.BigEndian.Uint32(h[4:]))
+	}
+	if total < int64(len(h)) || total > size || binary.BigEndian.Uint32(h[:]) != fdt.Magic {
+		head := make([]byte, min(size, 64))
+		n, _ := r.ReadAt(head, 0)
+		return parseFIT(head[:n], uint64(size), nil)
+	}
+	st := make([]byte, total)
+	if n, err := r.ReadAt(st, 0); n < len(st) {
+		if err == nil {
+			err = io.ErrUnexpectedEOF
+		}
+		return nil, fmt.Errorf("fit: %w", err)
+	}
+	f, err := parseFIT(st, uint64(size), nil)
+	if f != nil {
+		f.src = r
+	}
+	return f, err
+}
+
+// parseFIT is ParseFIT over the structure alone: st holds the devicetree blob
+// (and may hold more), fileSize is the length of the whole file, and view
+// returns the n bytes at lo of the file (already known to lie inside it), or is
+// nil for a reader that leaves external data unread (ParseFITReader).
+func parseFIT(st []byte, fileSize uint64, view func(lo, n uint64) []byte) (*FIT, error) {
+	t, err := fdt.ParseShared(st)
 	if err != nil {
 		return nil, fmt.Errorf("fit: %w: %w", ErrSyntax, err)
 	}
-	hdr, _ := fdt.ParseHeader(data) // Parse checked it
+	hdr, _ := fdt.ParseHeader(st) // Parse checked it
 	f := &FIT{Description: optString(t.Root, "description"), StructSize: hdr.TotalSize}
 	if v, err := t.Root.Uint32("timestamp"); err == nil {
 		f.Time, f.HasTime = v, true
@@ -470,7 +558,7 @@ func ParseFIT(data []byte) (*FIT, error) {
 		}
 		switch {
 		case dp != nil:
-			im.Data = dp.Value
+			im.Data, im.Size = dp.Value, uint64(len(dp.Value))
 			if sz != nil {
 				if v, err := n.Uint32("data-size"); err != nil || uint64(v) != uint64(len(dp.Value)) {
 					return nil, fitErr("image %q: data-size differs from the %d bytes of data", n.Name, len(dp.Value))
@@ -501,16 +589,19 @@ func ParseFIT(data []byte) (*FIT, error) {
 					return nil, fitErr("image %q: data-position %d is inside the structure (%d bytes)", n.Name, lo, hdr.TotalSize)
 				}
 			}
-			if lo > uint64(len(data)) || uint64(size) > uint64(len(data))-lo {
-				return nil, fmt.Errorf("fit: %w: image %q: %d bytes at %d, the file is %d bytes", ErrRange, n.Name, size, lo, len(data))
+			if lo > fileSize || uint64(size) > fileSize-lo {
+				return nil, fmt.Errorf("fit: %w: image %q: %d bytes at %d, the file is %d bytes", ErrRange, n.Name, size, lo, fileSize)
 			}
-			im.Data, im.External = data[lo:lo+uint64(size):lo+uint64(size)], true
+			im.External, im.Size, im.off = true, uint64(size), lo
+			if view != nil {
+				im.Data = view(lo, uint64(size))
+			}
 			if size > 0 {
 				ext = append(ext, extent{lo, lo + uint64(size), n.Name})
 			}
 		}
-		if im.HasLoad && im.Load > math.MaxUint64-uint64(len(im.Data)) {
-			return nil, fmt.Errorf("fit: %w: image %q: %d bytes at 0x%x wrap the address space", ErrRange, n.Name, len(im.Data), im.Load)
+		if im.HasLoad && im.Load > math.MaxUint64-im.Size {
+			return nil, fmt.Errorf("fit: %w: image %q: %d bytes at 0x%x wrap the address space", ErrRange, n.Name, im.Size, im.Load)
 		}
 		for _, c := range n.Children {
 			switch {
@@ -607,6 +698,9 @@ func (f *FIT) Verify(o FITVerifyOptions) error {
 		if len(im.Hashes) == 0 && o.RequireHash {
 			errs = append(errs, fmt.Errorf("fit: image %q: %w", im.Name, ErrFITNoHash))
 		}
+		var data []byte // read at most once, and only for a hash that is computed
+		var dataErr error
+		loaded := false
 		for _, h := range im.Hashes {
 			want, ok := fitHashLen[h.Algo]
 			switch {
@@ -617,7 +711,15 @@ func (f *FIT) Verify(o FITVerifyOptions) error {
 			case len(h.Value) != want:
 				errs = append(errs, fitErr("image %q: %s: a %s value is %d bytes, not %d", im.Name, h.Name, h.Algo, want, len(h.Value)))
 			default:
-				sum, can := fitSum(h.Algo, im.Data)
+				if !loaded {
+					data, dataErr = f.ReadData(im)
+					loaded = true
+				}
+				if dataErr != nil {
+					errs = append(errs, dataErr)
+					break
+				}
+				sum, can := fitSum(h.Algo, data)
 				switch {
 				case !can:
 					errs = append(errs, fmt.Errorf("fit: image %q: %s: %w %q", im.Name, h.Name, ErrFITAlgo, h.Algo))
@@ -639,8 +741,6 @@ func (f *FIT) Verify(o FITVerifyOptions) error {
 
 // Names as U-Boot prints them for a FIT (boot/image-fit.c and image.c).
 var (
-	fitArchNames = map[string]string{"arm": "ARM", "arm64": "AArch64", "x86": "Intel x86", "x86_64": "AMD x86_64",
-		"riscv": "RISC-V", "mips": "MIPS", "ppc": "PowerPC", "loongarch": "LoongArch"}
 	fitOSNames = map[string]string{"linux": "Linux", "u-boot": "U-Boot", "openbsd": "OpenBSD", "netbsd": "NetBSD",
 		"freebsd": "FreeBSD", "vxworks": "VxWorks", "rtems": "RTEMS", "arm-trusted-firmware": "ARM Trusted Firmware",
 		"opensbi": "RISC-V OpenSBI"}
@@ -682,10 +782,10 @@ func (f *FIT) Listing() string {
 		}
 		fmt.Fprintf(&b, "  Type:         %s\n", fitName(fitTypeNames, im.Type, "Unknown Image"))
 		fmt.Fprintf(&b, "  Compression:  %s\n", fitName(fitCompNames, im.Comp, "unknown compression"))
-		fmt.Fprintf(&b, "  Data Size:    %s\n", sizeText(uint32(len(im.Data))))
+		fmt.Fprintf(&b, "  Data Size:    %s\n", sizeText(uint32(im.StoredSize())))
 		switch im.Type {
 		case "kernel", "ramdisk", "flat_dt", "firmware", "standalone":
-			fmt.Fprintf(&b, "  Architecture: %s\n", fitName(fitArchNames, im.Arch, "Unknown Architecture"))
+			fmt.Fprintf(&b, "  Architecture: %s\n", fitArchLong(im.Arch, "Unknown Architecture"))
 		}
 		switch im.Type {
 		case "kernel", "ramdisk", "firmware":
@@ -736,28 +836,4 @@ func (f *FIT) Listing() string {
 		list("Loadables:", c.Ref("loadables"))
 	}
 	return b.String()
-}
-
-// FITArchName is the FIT "arch" string of a uImage architecture code ("" for
-// one the FIT specification does not name here).
-func FITArchName(code byte) string {
-	switch code {
-	case 2:
-		return "arm"
-	case 3:
-		return "x86"
-	case 5:
-		return "mips"
-	case 7:
-		return "ppc"
-	case 22:
-		return "arm64"
-	case 24:
-		return "x86_64"
-	case 26:
-		return "riscv"
-	case 27:
-		return "loongarch"
-	}
-	return ""
 }

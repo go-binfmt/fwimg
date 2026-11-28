@@ -2,6 +2,20 @@
 
 Versions are `vMAJOR.MINOR.PATCH`; below v1 a breaking change bumps the MINOR.
 
+## v0.9.1
+
+* `fwimg info` and `verify` on a FIT no longer read the whole file: the file is
+  mapped (or, where there is no mapping, read through `ParseFITReader`), so only
+  the structure is touched, as `mkimage -l` does (go-binfmt/fwimg#33).
+* Library: `ParseFITReader(io.ReaderAt, size)`, `(*FIT).ReadData`,
+  `FITImage.Size` and `FITImage.StoredSize`. External data is read lazily, one
+  image at a time, by `Verify`.
+* Architecture names follow U-Boot `boot/image.c` (26 rows, tested against a
+  vendored copy of the table); `FITArchName` and the uImage names share it.
+  Code 27 (loongarch) stays as a documented extension.
+* CI builds mkimage 2026.10 from the U-Boot tag; the differential cases that need
+  `-E` run, and a skip on CI fails the job.
+
 ## v0.9.0
 
 FIT, the Flattened Image Tree (ROADMAP lot L7), on go-binfmt/fdt v0.1.0:

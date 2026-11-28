@@ -97,7 +97,8 @@ the structure or over another image, a `load + size` that wraps, a hash node
 without an algorithm or a value of the right length, a configuration naming an
 image that is not there, and names that differ only by a unit address (the
 CVE-2021-27138 class); `docs/spec-notes.md` section 6 lists the CVEs and each has
-a regression test. Library: `WriteFIT`, `AppendFIT`, `ParseFIT`, `(*FIT).Verify`,
+a regression test. Library: `WriteFIT`, `AppendFIT`, `ParseFIT`, `ParseFITReader`
+(an `io.ReaderAt`: only the structure is read, external data lazily), `(*FIT).Verify`,
 `(*FIT).Listing`.
 
 ## UF2, Verilog hex and compressed uImage (v0.7.0)
@@ -398,9 +399,24 @@ mkimage 2025.10, 60 rounds, one core), quoted as printed:
 | 32 MiB | `info` (mkimage -l) | 1.98ms | 20.79ms | 0.1x |
 | 32 MiB | `info` (dumpimage -l) | 2ms | 20.76ms | 0.1x |
 
-Writing is faster. Listing is behind: fwimg reads the whole file before it
-parses, where the references read the structure only. It is an open defect,
-go-binfmt/fwimg#33.
+Writing is faster. Listing was behind and grew with the file, because fwimg read
+the whole file before it parsed. Since v0.9.1 it maps the file and touches the
+structure only, as the references do; the cost no longer depends on the size
+(v0.9.1, go-binfmt/fwimg#34, head `b467151`, mkimage 2026.10, same runner and
+method):
+
+| file | operation | reference | fwimg | reference / fwimg |
+|---|---|---:|---:|---:|
+| small (1 KiB) | `info` (mkimage -l) | 1.8ms | 2.6ms | 0.7x |
+| small (1 KiB) | `info` (dumpimage -l) | 1.85ms | 2.72ms | 0.7x |
+| 4 MiB | `info` (mkimage -l) | 1.66ms | 2.57ms | 0.6x |
+| 4 MiB | `info` (dumpimage -l) | 1.69ms | 2.55ms | 0.7x |
+| 32 MiB | `info` (mkimage -l) | 1.67ms | 2.5ms | 0.7x |
+| 32 MiB | `info` (dumpimage -l) | 1.64ms | 2.54ms | 0.6x |
+
+What is left is the cost of starting a Go process, which every operation pays
+(`-O binary` on 1 KiB is 1.5ms against 2.6ms): go-binfmt/fwimg#33 stays open
+for it, with go-binfmt/fwimg#2.
 
 ## WebAssembly and the playground (v0.8.0)
 

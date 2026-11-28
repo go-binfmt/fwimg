@@ -204,7 +204,7 @@ func fitDescribe(f *fwimg.FIT, size int) []byte {
 	for i := range f.Images {
 		im := &f.Images[i]
 		x := fitImageJSON{Name: im.Name, Description: im.Description, Type: im.Type, Arch: im.Arch, OS: im.OS, Compression: im.Comp,
-			Size: len(im.Data), External: im.External, Signatures: im.Signatures}
+			Size: int(im.StoredSize()), External: im.External, Signatures: im.Signatures}
 		if im.HasLoad {
 			v := im.Load
 			x.Load = &v
