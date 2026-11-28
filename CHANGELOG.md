@@ -2,6 +2,28 @@
 
 Versions are `vMAJOR.MINOR.PATCH`; below v1 a breaking change bumps the MINOR.
 
+## v0.9.2
+
+Playground engine (go-binfmt/fwimg#29); no change to the CLI or the library.
+
+* `playground/engine.js`: `convert` takes an optional `onOutput` callback, called
+  with the conversion's result before the two `fwimg info` runs, which hash the
+  whole image (several times the cost of the conversion on a large input). The
+  page can offer the download while they run. `FwimgEngine.env` sets the Go
+  program's environment.
+* Fix: `convert` rejected when the output was above the 32 MiB input limit (a
+  flat binary across an address gap, 64 MiB in the benchmark fixture), because
+  the output is read back with `info`; such an output is now returned without
+  the read-back.
+* Fix: `engine.js` threw when loaded with `importScripts` in a browser Worker
+  (it referenced `module` and `exports` without testing for them); found by the
+  new headless-Chromium test.
+* `playground/bench.js` and a step of the `wasm-bench` job: the module compiled
+  once and run in one node process, as the Worker runs it. It shows that the
+  4.6x to 13x of the process table is mostly node start and module compile,
+  paid once per Worker in a browser, not per run.
+* The docs playground has a headless-Chromium end-to-end test (go-binfmt/docs).
+
 ## v0.9.1
 
 * `fwimg info` and `verify` on a FIT no longer read the whole file: the file is

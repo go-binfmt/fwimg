@@ -51,8 +51,10 @@ const same = (a, b) => a.length === b.length && Buffer.compare(Buffer.from(a), B
   for (const c of m.convert || []) {
     n++;
     const input = new Uint8Array(fs.readFileSync(c.input));
-    const r = await E.convert(mod, input, c.options, path.basename(c.input));
+    let early = null;
+    const r = await E.convert(mod, input, c.options, path.basename(c.input), (o) => { early = o; });
     if (!r.ok) { fail(c.name, "convert refused: " + r.stderr); continue; }
+    if (!early || !early.ok || !same(early.output, fs.readFileSync(c.wantOut))) fail(c.name, "onOutput was not called with the output");
     if (!same(r.output, fs.readFileSync(c.wantOut))) fail(c.name, "convert output differs");
     if ((r.info || "") !== c.wantInfo) fail(c.name, "info differs:\n" + r.info + "\nnative:\n" + c.wantInfo);
   }
