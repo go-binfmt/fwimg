@@ -305,7 +305,7 @@
       }
       const go = new root.Go();
       go.argv = ["fwimg", ...args];
-      go.env = {};
+      go.env = Object.assign({}, api.env);
       let code = 0;
       go.exit = (c) => { code = c; };
       const instance = await WebAssembly.instantiate(module, go.importObject);
@@ -336,7 +336,11 @@
     return n === "" || n === "." || n === ".." || n === "out" ? "input" : n;
   }
 
-  async function convert(module, input, options, inputName) {
+  // The two `info` runs hash the whole image (a 32 MiB input costs several
+  // times what the conversion does), so onOutput, when given, is called with the
+  // conversion's own result ({ok, code, stderr, args, output}) as soon as it is
+  // there, before them: the caller can offer the download while the infos run.
+  async function convert(module, input, options, inputName, onOutput) {
     if (!(input instanceof Uint8Array)) throw new Error("input must be a Uint8Array");
     if (input.length === 0) throw new Error("the input is empty");
     if (input.length > MAX_INPUT) throw new Error("the input is " + input.length + " bytes, above the " + MAX_INPUT + " byte limit of the playground");
@@ -348,6 +352,7 @@
       ok: r.code === 0 && !!out, code: r.code, stderr: r.stderr, args,
       output: out ? out.data.slice(0, out.size) : null, info: null, outputInfo: null,
     };
+    if (onOutput) onOutput({ ok: res.ok, code: res.code, stderr: res.stderr, args, output: res.output });
     // info of the input, whatever the conversion did: the person sees what
     // fwimg read even when the conversion is refused.
     // Only the options that say how to READ the input apply to info.
@@ -359,9 +364,11 @@
     const i = await run(module, ia, { [inPath]: input });
     if (i.code === 0) res.info = i.stdout;
     else res.infoError = i.stderr;
-    if (res.output) {
-      // The output is read back as what it is; a flat binary has no format to
-      // detect and is left without an info.
+    // The output is read back as what it is; a flat binary has no format to
+    // detect and is left without an info. An output above the input limit (a
+    // flat binary across a gap) is not read back: run() would refuse it, and
+    // the conversion itself succeeded.
+    if (res.output && res.output.length <= MAX_INPUT) {
       const j = await run(module, ["info", "--json", "/out"], { "/out": res.output });
       if (j.code === 0) res.outputInfo = j.stdout;
     }
@@ -372,7 +379,8 @@
     return WebAssembly.compile(bytes);
   }
 
-  const api = { run, convert, compile, buildArgs, safeName, limits: { MAX_INPUT, MAX_FS_BYTES, DEFAULT_MAX_SIZE, MAX_MAX_SIZE } };
+  // env is the environment of the Go program (GOGC and the like); empty by default.
+  const api = { env: {}, run, convert, compile, buildArgs, safeName, limits: { MAX_INPUT, MAX_FS_BYTES, DEFAULT_MAX_SIZE, MAX_MAX_SIZE } };
   root.FwimgEngine = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : self);
