@@ -252,8 +252,16 @@ jobs:
   # Single core, interleaved rounds, against the same objcopy and mkimage the
   # differential lane uses. The table is printed into the job summary; README
   # quotes it.
+  #
+  # The programs are built as the release builds them (release.yml): static,
+  # CGO_ENABLED=0. With cgo on (the runner has gcc) the net package that
+  # pflag imports makes the binary dynamically linked, and ld.so loading libc
+  # is a start-up cost the shipped binary does not pay (go-binfmt/fwimg#2).
+  # The ablation below keeps a cgo build of fwimg as a row to show the cost.
   bench:
     runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -277,6 +285,10 @@ jobs:
           uptime
           taskset -c 0 "$RUNNER_TEMP/bench" -objcopy "$(command -v objcopy)" -mkimage "$(command -v mkimage)" -dumpimage "$(command -v dumpimage)" -fwimg "$RUNNER_TEMP/fwimg" -uf2conv "$RUNNER_TEMP/uf2/uf2conv.py" -hello "$RUNNER_TEMP/hello" -cobra "$RUNNER_TEMP/cobraonly" -rounds 60 | tee "$RUNNER_TEMP/bench.md"
           cat "$RUNNER_TEMP/bench.md" >> "$GITHUB_STEP_SUMMARY"
+          # The table as an annotation too: the job summary is not in the REST
+          # API, an annotation is (check-runs/<job>/annotations).
+          T="$(cat "$RUNNER_TEMP/bench.md")"
+          echo "::notice title=bench table::${T//$'\n'/%0A}"
       # Where the time above a cobra root that does nothing goes
       # (go-binfmt/fwimg#2): the steps of one cold fwimg process, then what
       # each import and each way of doing the I/O adds to cobraonly.
@@ -294,6 +306,9 @@ jobs:
           go build -tags floor_debug -o "$RUNNER_TEMP/v-debug" ./internal/floor/cobraonly
           go build -tags floor_elfpatch -o "$RUNNER_TEMP/v-elfpatch" ./internal/floor/cobraonly
           go build -tags floor_fwimg -o "$RUNNER_TEMP/v-fwimglib" ./internal/floor/cobraonly
+          # The control for the linkage: the same fwimg built with cgo on.
+          CGO_ENABLED=1 go build -o "$RUNNER_TEMP/fwimg-cgo" ./cmd/fwimg
+          for f in fwimg fwimg-cgo hello cobraonly; do file "$RUNNER_TEMP/$f"; done
           # The same input fwimg reads, and the size of the output it writes.
           "$RUNNER_TEMP/bench" -write-small "$RUNNER_TEMP/in.elf"
           "$RUNNER_TEMP/fwimg" -O binary -o "$RUNNER_TEMP/expect" "$RUNNER_TEMP/in.elf"
@@ -301,6 +316,7 @@ jobs:
           taskset -c 0 "$RUNNER_TEMP/phases" -rounds 100 | tee "$RUNNER_TEMP/phases.md"
           taskset -c 0 "$RUNNER_TEMP/startup" -rounds 400 \
             -cmd "fwimg=$RUNNER_TEMP/fwimg -O binary -o $RUNNER_TEMP/o0 $RUNNER_TEMP/in.elf" \
+            -cmd "fwimg built with cgo=$RUNNER_TEMP/fwimg-cgo -O binary -o $RUNNER_TEMP/o13 $RUNNER_TEMP/in.elf" \
             -cmd "cobra-only=$RUNNER_TEMP/cobraonly $RUNNER_TEMP/in.elf $RUNNER_TEMP/o1 $N" \
             -cmd "+ os read only=$RUNNER_TEMP/v-osread $RUNNER_TEMP/in.elf $RUNNER_TEMP/o2 $N" \
             -cmd "+ os write only=$RUNNER_TEMP/v-oswrite $RUNNER_TEMP/in.elf $RUNNER_TEMP/o3 $N" \
@@ -315,3 +331,5 @@ jobs:
             -cmd "+ import fwimg library=$RUNNER_TEMP/v-fwimglib $RUNNER_TEMP/in.elf $RUNNER_TEMP/o12 $N" \
             -cmd "hello=$RUNNER_TEMP/hello" | tee "$RUNNER_TEMP/ablation.md"
           { echo; cat "$RUNNER_TEMP/phases.md"; echo; cat "$RUNNER_TEMP/ablation.md"; } >> "$GITHUB_STEP_SUMMARY"
+          T="$(cat "$RUNNER_TEMP/phases.md" "$RUNNER_TEMP/ablation.md"; for f in fwimg fwimg-cgo hello cobraonly; do file "$RUNNER_TEMP/$f"; done)"
+          echo "::notice title=ablation table::${T//$'\n'/%0A}"
