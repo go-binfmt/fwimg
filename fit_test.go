@@ -418,10 +418,19 @@ func FuzzFIT(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		fit, err := ParseFIT(b)
+		rf, rerr := ParseFITReader(bytes.NewReader(b), int64(len(b)))
+		if !sameRefusal(err, rerr) {
+			t.Fatalf("ParseFIT %v, ParseFITReader %v", err, rerr)
+		}
 		if err != nil {
 			return
 		}
-		_ = fit.Verify(FITVerifyOptions{RequireHash: true})
+		if fit.Listing() != rf.Listing() {
+			t.Fatalf("listings differ:\n%s\n%s", fit.Listing(), rf.Listing())
+		}
+		if (fit.Verify(FITVerifyOptions{RequireHash: true}) == nil) != (rf.Verify(FITVerifyOptions{RequireHash: true}) == nil) {
+			t.Fatal("Verify differs between the two parsers")
+		}
 		_ = fit.Listing()
 		for i := range fit.Images {
 			if uint64(len(fit.Images[i].Data)) > uint64(len(b)) {

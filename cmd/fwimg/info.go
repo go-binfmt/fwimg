@@ -55,7 +55,8 @@ type loaded struct {
 	fit    *fwimg.FIT   // a FIT (then im and src are nil)
 	src    *source
 	format string
-	data   []byte
+	data   []byte // nil for a FIT read through ParseFITReader
+	size   int    // the file's length (a FIT)
 	maxSz  uint64
 }
 
@@ -73,6 +74,11 @@ func (f *inputFlags) with(input string, fn func(*loaded) error) (err error) {
 			return err
 		}
 	}
+	if f.format == "" || f.format == fwimg.FormatFIT {
+		if handled, err := f.withFIT(input, fn); handled {
+			return err
+		}
+	}
 	data, release, err := inputBytes(input)
 	if err != nil {
 		return err
@@ -85,7 +91,7 @@ func (f *inputFlags) with(input string, fn func(*loaded) error) (err error) {
 			return fmt.Errorf("%s: %w; a raw binary is read only with -I binary --base ADDR", input, fwimg.ErrUnknownFormat)
 		}
 	}
-	l := &loaded{format: in, data: data, maxSz: fo.MaxSize}
+	l := &loaded{format: in, data: data, size: len(data), maxSz: fo.MaxSize}
 	if in == fwimg.FormatFIT {
 		// A FIT is a tree of images, not one image: fn reads l.fit.
 		if l.fit, err = fwimg.ParseFIT(data); err != nil {
@@ -180,7 +186,7 @@ schema is manifest-1.schema.json, see the README), for every format.`,
 				out := cmd.OutOrStdout()
 				if l.fit != nil {
 					if asJSON {
-						_, err := out.Write(fitDescribe(l.fit, len(l.data)))
+						_, err := out.Write(fitDescribe(l.fit, l.size))
 						return err
 					}
 					_, err := io.WriteString(out, l.fit.Listing())

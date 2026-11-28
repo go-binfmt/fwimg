@@ -97,7 +97,8 @@ the structure or over another image, a `load + size` that wraps, a hash node
 without an algorithm or a value of the right length, a configuration naming an
 image that is not there, and names that differ only by a unit address (the
 CVE-2021-27138 class); `docs/spec-notes.md` section 6 lists the CVEs and each has
-a regression test. Library: `WriteFIT`, `AppendFIT`, `ParseFIT`, `(*FIT).Verify`,
+a regression test. Library: `WriteFIT`, `AppendFIT`, `ParseFIT`, `ParseFITReader`
+(an `io.ReaderAt`: only the structure is read, external data lazily), `(*FIT).Verify`,
 `(*FIT).Listing`.
 
 ## UF2, Verilog hex and compressed uImage (v0.7.0)
