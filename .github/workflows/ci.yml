@@ -205,6 +205,7 @@ jobs:
           uptime
           taskset -c 0 "$RUNNER_TEMP/wasmbench" -native "$RUNNER_TEMP/fwimg" -js "$RUNNER_TEMP/fwimg-js.wasm" -wasi "$RUNNER_TEMP/fwimg-wasip1.wasm" -rounds 15 | tee "$RUNNER_TEMP/wasmbench.md"
           cat "$RUNNER_TEMP/wasmbench.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=wasmbench::$(tr '\n' '~' < "$RUNNER_TEMP/wasmbench.md")"
       # The same module inside one node process, compiled once, as the
       # playground's Worker runs it: what a run costs without the process start.
       - run: |
@@ -212,6 +213,9 @@ jobs:
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$RUNNER_TEMP/wasm_exec.js"
           { echo; echo "playground engine, in process (playground/bench.js):"; echo; taskset -c 0 node playground/bench.js "$RUNNER_TEMP/wasm_exec.js" "$RUNNER_TEMP/fwimg-js.wasm" 9; } | tee "$RUNNER_TEMP/enginebench.md"
           cat "$RUNNER_TEMP/enginebench.md" >> "$GITHUB_STEP_SUMMARY"
+          # Also as an annotation, which the API serves (a step summary and a
+          # log are not readable without a browser session).
+          echo "::notice title=enginebench::$(tr '\n' '~' < "$RUNNER_TEMP/enginebench.md")"
 
   darwin:
     name: test (macOS)
