@@ -382,5 +382,10 @@
   // env is the environment of the Go program (GOGC and the like); empty by default.
   const api = { env: {}, run, convert, compile, buildArgs, safeName, limits: { MAX_INPUT, MAX_FS_BYTES, DEFAULT_MAX_SIZE, MAX_MAX_SIZE } };
   root.FwimgEngine = api;
-  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  // CommonJS (node). In a Worker, `module` may be a binding of the page's own
+  // script (worker.js keeps the compiled module in one): reading it must not
+  // take the engine down, which is how the playground first failed in Chromium.
+  try {
+    if (typeof module !== "undefined" && module && module.exports) module.exports = api;
+  } catch (_) { /* not CommonJS */ }
 })(typeof globalThis !== "undefined" ? globalThis : self);

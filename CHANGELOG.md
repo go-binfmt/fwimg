@@ -15,6 +15,9 @@ Playground engine (go-binfmt/fwimg#29); no change to the CLI or the library.
   flat binary across an address gap, 64 MiB in the benchmark fixture), because
   the output is read back with `info`; such an output is now returned without
   the read-back.
+* Fix: `engine.js` threw when loaded with `importScripts` in a browser Worker
+  (it referenced `module` and `exports` without testing for them); found by the
+  new headless-Chromium test.
 * `playground/bench.js` and a step of the `wasm-bench` job: the module compiled
   once and run in one node process, as the Worker runs it. It shows that the
   4.6x to 13x of the process table is mostly node start and module compile,
