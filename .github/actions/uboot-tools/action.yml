@@ -1,0 +1,49 @@
+name: U-Boot tools (mkimage, dumpimage)
+description: >
+  Builds mkimage and dumpimage from the U-Boot release pinned below and puts them
+  first on PATH. The distribution's u-boot-tools is 2025.10 on the runner image:
+  it prints no "Compatible:" line and pads external FIT data to 4, not 8, so the
+  nine -E layout cases of the FIT differential lane cannot run against it.
+runs:
+  using: composite
+  steps:
+    # v2026.10, the commit the tag points at. The build is fetched by this SHA,
+    # and the job fails if the checkout is not exactly it.
+    - name: pin
+      shell: bash
+      run: |
+        echo "UBOOT_SHA=5508406582f6f7120dce0c4b3059819a41788db2" >> "$GITHUB_ENV"
+    - uses: actions/cache@v6
+      id: cache
+      with:
+        path: ~/uboot-tools
+        key: uboot-tools-${{ runner.os }}-${{ runner.arch }}-5508406582f6f7120dce0c4b3059819a41788db2-1
+    - name: build mkimage and dumpimage
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -eux
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq build-essential bison flex libssl-dev libgnutls28-dev uuid-dev libncurses-dev python3-dev python3-setuptools swig
+        src="$RUNNER_TEMP/u-boot"
+        git init -q "$src"
+        cd "$src"
+        git remote add origin https://github.com/u-boot/u-boot
+        git fetch -q --depth 1 origin "$UBOOT_SHA"
+        git checkout -q FETCH_HEAD
+        test "$(git rev-parse HEAD)" = "$UBOOT_SHA"
+        make -j"$(nproc)" tools-only_defconfig
+        make -j"$(nproc)" NO_SDL=1 tools-only
+        mkdir -p ~/uboot-tools
+        install -m 755 tools/mkimage tools/dumpimage ~/uboot-tools/
+    - name: put them first on PATH, and check the version
+      shell: bash
+      run: |
+        set -eux
+        echo "$HOME/uboot-tools" >> "$GITHUB_PATH"
+        v="$("$HOME/uboot-tools/mkimage" -V)"
+        echo "$v"
+        case "$v" in
+          "mkimage version 2026."*) ;;
+          *) echo "mkimage is not from 2026: $v"; exit 1 ;;
+        esac

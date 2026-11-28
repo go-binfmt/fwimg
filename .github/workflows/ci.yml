@@ -14,10 +14,14 @@ jobs:
       # The differential lane needs the reference tools and a compiler. It is
       # REQUIRED here: FWIMG_REQUIRE_DIFF turns its skip into a failure, so a
       # runner image that loses u-boot-tools cannot turn the lane into a green tick.
+      # mkimage and dumpimage come from a pinned U-Boot 2026 build (the
+      # distribution's 2025.10 lays external data out differently), so the nine -E
+      # cases RUN; the tests fail, not skip, under FWIMG_REQUIRE_DIFF on an older one.
+      - uses: ./.github/actions/uboot-tools
       - name: reference tools (objcopy, srec_cat, mkimage, gcc)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc binutils srecord u-boot-tools device-tree-compiler
+          sudo apt-get install -y -qq gcc binutils srecord device-tree-compiler
           objcopy --version
           srec_cat -version
           mkimage -V
@@ -54,10 +58,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with: { go-version: '1.27.4' }
+      - uses: ./.github/actions/uboot-tools
       - name: reference tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc binutils srecord u-boot-tools device-tree-compiler
+          sudo apt-get install -y -qq gcc binutils srecord device-tree-compiler
       - name: UF2 reference (uf2conv.py, uf2families.json)
         run: |
           d="$RUNNER_TEMP/uf2"
@@ -253,9 +258,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with: { go-version: '1.27.4' }
+      - uses: ./.github/actions/uboot-tools
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc binutils srecord u-boot-tools device-tree-compiler
+          sudo apt-get install -y -qq gcc binutils srecord device-tree-compiler
       # uf2conv.py, the UF2 reference (microsoft/uf2 at a pinned commit).
       - run: |
           mkdir -p "$RUNNER_TEMP/uf2"

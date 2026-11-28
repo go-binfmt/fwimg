@@ -38,7 +38,10 @@ func needFIT(t *testing.T) {
 // oldMkimage reports whether mkimage predates 2026: Ubuntu's 2025.10 prints no
 // "Compatible:" line and pads the external data to 4, not 8 (both measured in CI
 // against 2025.10 and locally against 2026.10). An unreadable version counts as
-// new, so a surprise shows as a failure rather than a skip.
+// new, so a surprise shows as a failure rather than a skip. Under
+// FWIMG_REQUIRE_DIFF (CI) an old mkimage is a FAILURE, not a skip: the version
+// gate exists for a laptop's package, and CI installs a pinned 2026 build
+// (.github/actions/uboot-tools), so the -E cases there must run.
 func oldMkimage(t *testing.T) bool {
 	t.Helper()
 	out, err := exec.Command("mkimage", "-V").CombinedOutput()
@@ -48,6 +51,9 @@ func oldMkimage(t *testing.T) bool {
 	var year, month int
 	if _, err := fmt.Sscanf(string(out), "mkimage version %d.%d", &year, &month); err != nil {
 		return false
+	}
+	if year < 2026 && os.Getenv("FWIMG_REQUIRE_DIFF") != "" {
+		t.Fatalf("differential lane is REQUIRED here but mkimage is %d.%02d, before 2026: install the pinned build (.github/actions/uboot-tools)", year, month)
 	}
 	return year < 2026
 }
