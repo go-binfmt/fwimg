@@ -457,6 +457,20 @@ rows); at 32 MiB wasm is 4.6x to 13x slower than native. That is an open
 defect on the performance rule, not a gate. The module
 is 7.2 MB (1.9 MB with `gzip -9`).
 
+What a browser user pays is not that process table: the Worker compiles the
+module once and instantiates it for each conversion. `playground/bench.js` runs
+the engine that way inside one node process (the `wasm-bench` job prints it
+after the table). On the same runner, one core, the time until the output is
+ready (`convert`'s `onOutput`) at 32 MiB is 408 ms for `-O binary`, 649 ms for
+`-O srec` and 422 ms for `-O uimage`, against 566, 868 and 655 ms as a process:
+the 100 to 400 ms start cost is paid once per Worker, not per conversion. What
+remains is Go's own wasm code, 3.7x to 9.6x native at 32 MiB on that runner.
+The two `fwimg info` runs (they hash the whole image) take about 1.5 s on a
+32 MiB input; `onOutput` lets the page offer the download before they finish,
+so they are off the critical path. The docs repository runs the playground in
+headless Chrome in CI and compares every downloaded format with native fwimg's
+bytes.
+
 ## Development
 
 ```
