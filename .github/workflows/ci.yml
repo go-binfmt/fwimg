@@ -232,6 +232,9 @@ jobs:
   # runs strace and computes the diff; the raw traces go to the job log.
   strace:
     runs-on: ubuntu-latest
+    # Built as the release builds them, like the bench job.
+    env:
+      CGO_ENABLED: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -260,7 +263,7 @@ jobs:
           mkdir "$RUNNER_TEMP/tr"
           "$RUNNER_TEMP/fwimg" -O binary -o "$RUNNER_TEMP/expect" "$RUNNER_TEMP/in.elf"
           N=$(stat -c %s "$RUNNER_TEMP/expect")
-          "$RUNNER_TEMP/syscalls" -dir "$RUNNER_TEMP/tr" \
+          taskset -c 0 "$RUNNER_TEMP/syscalls" -dir "$RUNNER_TEMP/tr" \
             -cmd "objcopy=$(command -v objcopy) -O binary $RUNNER_TEMP/in.elf $RUNNER_TEMP/s1" \
             -cmd "fwimg=$RUNNER_TEMP/fwimg -O binary -o $RUNNER_TEMP/s2 $RUNNER_TEMP/in.elf" \
             -cmd "fwimg-elfpatch-v0.6.1=$RUNNER_TEMP/fwimg-ep061 -O binary -o $RUNNER_TEMP/s5 $RUNNER_TEMP/in.elf" \
@@ -378,3 +381,80 @@ jobs:
           { echo; cat "$RUNNER_TEMP/phases.md"; echo; cat "$RUNNER_TEMP/ablation.md"; echo; cat "$RUNNER_TEMP/inittrace.md"; } >> "$GITHUB_STEP_SUMMARY"
           T="$(cat "$RUNNER_TEMP/phases.md" "$RUNNER_TEMP/ablation.md" "$RUNNER_TEMP/inittrace.md"; for f in fwimg fwimg-cgo hello cobraonly; do file "$RUNNER_TEMP/$f"; done)"
           echo "::notice title=ablation table::${T//$'\n'/%0A}"
+
+  # What writing the 1 KiB output costs, and to whom (go-binfmt/fwimg#33). The
+  # ablation above adds an os.WriteFile to a cobra root and reads +0.4 ms, but
+  # that control truncates last round's file in place, where cmd/fwimg and
+  # objcopy unlink it and create a new one. This job crosses the two ways of
+  # creating the output with two file systems (the runner's disk and a tmpfs)
+  # and with a sink that is no file system at all (/dev/null), in a program
+  # without cobra (internal/floor/bare), and times fwimg and objcopy in the
+  # SAME rounds on both file systems. /usr/bin/true is what an exec costs the
+  # harness before any program does anything. Twice, to show what repeats.
+  write-ab:
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version: '1.27.4' }
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq binutils strace
+      - run: |
+          set -o pipefail
+          T="$RUNNER_TEMP"; S=/dev/shm/fwimg-ab; mkdir -p "$S"
+          go build -o "$T/fwimg" ./cmd/fwimg
+          go build -ldflags='-s -w' -o "$T/fwimg-sw" ./cmd/fwimg
+          go build -o "$T/hello" ./internal/floor/hello
+          go build -o "$T/cobraonly" ./internal/floor/cobraonly
+          go build -tags floor_oswrite -o "$T/v-oswrite" ./internal/floor/cobraonly
+          go build -o "$T/bare" ./internal/floor/bare
+          go build -o "$T/bench" ./internal/bench
+          go build -o "$T/startup" ./internal/startup
+          "$T/bench" -write-small "$T/in.elf"
+          "$T/fwimg" -O binary -o "$T/expect" "$T/in.elf"
+          N=$(stat -c %s "$T/expect")
+          OC="$(command -v objcopy)"
+          # What each program does to an output that already exists: the second
+          # run of each, under strace, the lines that name the output.
+          for p in oc fw; do
+            for i in 1 2; do
+              if [ "$p" = oc ]; then set -- "$OC" -O binary "$T/in.elf" "$T/ev-$p"; else set -- "$T/fwimg" -O binary -o "$T/ev-$p" "$T/in.elf"; fi
+              strace -f -e trace=unlink,unlinkat,openat,newfstatat,chmod -o "$T/$p.trace" "$@"
+            done
+          done
+          {
+            echo "output file systems: $(stat -f -c %T "$T") [$(findmnt -n -o SOURCE,FSTYPE,OPTIONS -T "$T")] and $(stat -f -c %T "$S"); $(nproc) CPUs; Linux $(uname -r); $(uptime)"
+            echo "objcopy over an existing output:"; grep -F "ev-oc" "$T/oc.trace" | sed "s|$T/||g"
+            echo "fwimg over an existing output:"; grep -F "ev-fw" "$T/fw.trace" | sed "s|$T/||g"
+          } | tee "$T/evidence.md"
+          for run in 1 2; do
+            taskset -c 0 "$T/startup" -rounds 400 \
+              -cmd "true (C, does nothing)=/usr/bin/true" \
+              -cmd "hello (Go, does nothing)=$T/hello" \
+              -cmd "bare none=$T/bare none" \
+              -cmd "bare trunc /dev/null=$T/bare trunc - /dev/null $N" \
+              -cmd "bare trunc disk=$T/bare trunc - $T/a1 $N" \
+              -cmd "bare fresh disk=$T/bare fresh - $T/a2 $N" \
+              -cmd "bare trunc tmpfs=$T/bare trunc - $S/a3 $N" \
+              -cmd "bare fresh tmpfs=$T/bare fresh - $S/a4 $N" \
+              -cmd "bare flat disk=$T/bare flat $T/in.elf $T/a5" \
+              -cmd "bare flat tmpfs=$T/bare flat $T/in.elf $S/a6" \
+              -cmd "cobra-only=$T/cobraonly" \
+              -cmd "cobra + os write (trunc) disk=$T/v-oswrite $T/in.elf $T/a7 $N" \
+              -cmd "cobra + os write (trunc) tmpfs=$T/v-oswrite $T/in.elf $S/a8 $N" \
+              -cmd "fwimg --version=$T/fwimg --version" \
+              -cmd "fwimg disk=$T/fwimg -O binary -o $T/a9 $T/in.elf" \
+              -cmd "fwimg tmpfs=$T/fwimg -O binary -o $S/a10 $T/in.elf" \
+              -cmd "fwimg --no-verify disk=$T/fwimg -O binary --no-verify -o $T/a11 $T/in.elf" \
+              -cmd "fwimg -s -w disk=$T/fwimg-sw -O binary -o $T/a12 $T/in.elf" \
+              -cmd "objcopy disk=$OC -O binary $T/in.elf $T/a13" \
+              -cmd "objcopy tmpfs=$OC -O binary $T/in.elf $S/a14" | tee "$T/ab$run.md"
+            M="$(cat "$T/ab$run.md")"
+            echo "::notice title=write A/B run $run::${M//$'\n'/%0A}"
+          done
+          { echo '```'; cat "$T/evidence.md"; echo '```'; echo; cat "$T/ab1.md"; echo; cat "$T/ab2.md"; } >> "$GITHUB_STEP_SUMMARY"
+          E="$(cat "$T/evidence.md")"
+          echo "::notice title=write A/B evidence::${E//$'\n'/%0A}"
