@@ -248,12 +248,23 @@ jobs:
           go build -o "$RUNNER_TEMP/cobraonly" ./internal/floor/cobraonly
           go build -tags floor_osio -o "$RUNNER_TEMP/v-osio" ./internal/floor/cobraonly
           go build -o "$RUNNER_TEMP/syscalls" ./internal/syscalls
+          # Controls: this tree with elfpatch back at v0.6.1 (os.Open input),
+          # and the v0.9.3 release.
+          cp go.mod "$RUNNER_TEMP/old.mod"; cp go.sum "$RUNNER_TEMP/old.sum"
+          go mod edit -modfile="$RUNNER_TEMP/old.mod" -require=github.com/go-binfmt/elfpatch@v0.6.1
+          go mod download -modfile="$RUNNER_TEMP/old.mod" github.com/go-binfmt/elfpatch
+          go build -modfile="$RUNNER_TEMP/old.mod" -o "$RUNNER_TEMP/fwimg-ep061" ./cmd/fwimg
+          git fetch -q --depth=1 origin tag v0.9.3
+          git worktree add -q "$RUNNER_TEMP/base" v0.9.3
+          (cd "$RUNNER_TEMP/base" && go build -o "$RUNNER_TEMP/fwimg-v093" ./cmd/fwimg)
           mkdir "$RUNNER_TEMP/tr"
           "$RUNNER_TEMP/fwimg" -O binary -o "$RUNNER_TEMP/expect" "$RUNNER_TEMP/in.elf"
           N=$(stat -c %s "$RUNNER_TEMP/expect")
           "$RUNNER_TEMP/syscalls" -dir "$RUNNER_TEMP/tr" \
             -cmd "objcopy=$(command -v objcopy) -O binary $RUNNER_TEMP/in.elf $RUNNER_TEMP/s1" \
             -cmd "fwimg=$RUNNER_TEMP/fwimg -O binary -o $RUNNER_TEMP/s2 $RUNNER_TEMP/in.elf" \
+            -cmd "fwimg-elfpatch-v0.6.1=$RUNNER_TEMP/fwimg-ep061 -O binary -o $RUNNER_TEMP/s5 $RUNNER_TEMP/in.elf" \
+            -cmd "fwimg-v0.9.3=$RUNNER_TEMP/fwimg-v093 -O binary -o $RUNNER_TEMP/s6 $RUNNER_TEMP/in.elf" \
             -cmd "cobra-only=$RUNNER_TEMP/cobraonly $RUNNER_TEMP/in.elf $RUNNER_TEMP/s3" \
             -cmd "cobra-only+os-io=$RUNNER_TEMP/v-osio $RUNNER_TEMP/in.elf $RUNNER_TEMP/s4 $N" \
             -cmd "hello=$RUNNER_TEMP/hello" | tee "$RUNNER_TEMP/syscalls.md"
@@ -328,6 +339,11 @@ jobs:
           git fetch -q --depth=1 origin tag v0.9.3
           git worktree add -q "$RUNNER_TEMP/base" v0.9.3
           (cd "$RUNNER_TEMP/base" && go build -o "$RUNNER_TEMP/fwimg-v093" ./cmd/fwimg)
+          # The control for elfpatch.Open: this tree, elfpatch back at v0.6.1.
+          cp go.mod "$RUNNER_TEMP/old.mod"; cp go.sum "$RUNNER_TEMP/old.sum"
+          go mod edit -modfile="$RUNNER_TEMP/old.mod" -require=github.com/go-binfmt/elfpatch@v0.6.1
+          go mod download -modfile="$RUNNER_TEMP/old.mod" github.com/go-binfmt/elfpatch
+          go build -modfile="$RUNNER_TEMP/old.mod" -o "$RUNNER_TEMP/fwimg-ep061" ./cmd/fwimg
           for f in fwimg fwimg-cgo hello cobraonly; do file "$RUNNER_TEMP/$f"; done
           # The same input fwimg reads, and the size of the output it writes.
           "$RUNNER_TEMP/bench" -write-small "$RUNNER_TEMP/in.elf"
@@ -336,6 +352,7 @@ jobs:
           taskset -c 0 "$RUNNER_TEMP/phases" -rounds 100 | tee "$RUNNER_TEMP/phases.md"
           taskset -c 0 "$RUNNER_TEMP/startup" -rounds 400 \
             -cmd "fwimg=$RUNNER_TEMP/fwimg -O binary -o $RUNNER_TEMP/o0 $RUNNER_TEMP/in.elf" \
+            -cmd "fwimg with elfpatch v0.6.1 (os.Open input)=$RUNNER_TEMP/fwimg-ep061 -O binary -o $RUNNER_TEMP/o19 $RUNNER_TEMP/in.elf" \
             -cmd "fwimg v0.9.3 (os.OpenFile output)=$RUNNER_TEMP/fwimg-v093 -O binary -o $RUNNER_TEMP/o18 $RUNNER_TEMP/in.elf" \
             -cmd "fwimg built with cgo=$RUNNER_TEMP/fwimg-cgo -O binary -o $RUNNER_TEMP/o13 $RUNNER_TEMP/in.elf" \
             -cmd "cobra-only=$RUNNER_TEMP/cobraonly $RUNNER_TEMP/in.elf $RUNNER_TEMP/o1 $N" \
