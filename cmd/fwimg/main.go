@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"runtime"
@@ -242,7 +243,7 @@ manifest) and fwimg verify --manifest FILE IMAGE checks an image against one.`,
 
 // readInput reads a whole input file, bounded by maxInput.
 func readInput(input string) ([]byte, error) {
-	f, err := os.Open(input)
+	f, err := openRead(input)
 	if err != nil {
 		return nil, err
 	}
@@ -655,7 +656,7 @@ func verifyOutput(o *options, im *fwimg.Image, pad byte, uopts fwimg.UImageOptio
 		return nil
 	}
 	if o.format == "binary" {
-		f, err := os.Open(o.output)
+		f, err := openFile(o.output, os.O_RDONLY, 0)
 		if err != nil {
 			return err
 		}
@@ -707,7 +708,7 @@ const verifyChunk = 256 << 10
 // sameBytes reports whether the file at path holds exactly want. An error is a
 // failure to read it, not a difference.
 func sameBytes(path string, want []byte) (bool, error) {
-	f, err := os.Open(path)
+	f, err := openFile(path, os.O_RDONLY, 0)
 	if err != nil {
 		return false, err
 	}
@@ -761,13 +762,19 @@ var removeFile = os.Remove
 // The cost is that the path gets a new inode (a hard link or an owner is not
 // kept); a file that cannot be unlinked is truncated, as before.
 func writeOutput(path string, fill func(io.Writer) error) (err error) {
+	// A path that does not exist, the usual case, takes one call: create it, and
+	// only a path that is there (EEXIST, a symbolic link included) is looked at
+	// and unlinked first.
 	perm := os.FileMode(0o644)
-	if st, e := os.Lstat(path); e == nil && st.Mode().IsRegular() {
-		if removeFile(path) == nil {
-			perm = st.Mode().Perm()
+	f, err := openFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if errors.Is(err, fs.ErrExist) {
+		if st, e := os.Lstat(path); e == nil && st.Mode().IsRegular() {
+			if removeFile(path) == nil {
+				perm = st.Mode().Perm()
+			}
 		}
+		f, err = openFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
 		return err
 	}

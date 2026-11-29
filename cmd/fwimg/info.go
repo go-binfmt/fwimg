@@ -268,7 +268,7 @@ func describeManifest(m *fwimg.Manifest) string {
 
 // readManifest reads a manifest file, never more than the library accepts.
 func readManifest(path string) (*fwimg.Manifest, error) {
-	f, err := os.Open(path)
+	f, err := openRead(path)
 	if err != nil {
 		return nil, err
 	}

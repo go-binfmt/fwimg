@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/go-binfmt/fwimg"
 )
@@ -23,7 +22,7 @@ func (f *inputFlags) withFIT(input string, fn func(*loaded) error) (handled bool
 	// A file that does not open is a nil *os.File, whose Stat and Close are
 	// errors and no-ops: the one check below refuses it, and the caller reads
 	// the input and reports the error as it always did.
-	fh, _ := os.Open(input)
+	fh, _ := openRead(input)
 	defer fh.Close()
 	st, err := statFile(fh)
 	if err != nil || !st.Mode().IsRegular() || st.Size() == 0 || st.Size() > maxInput {

@@ -258,6 +258,9 @@ jobs:
             -cmd "cobra-only+os-io=$RUNNER_TEMP/v-osio $RUNNER_TEMP/in.elf $RUNNER_TEMP/s4 $N" \
             -cmd "hello=$RUNNER_TEMP/hello" | tee "$RUNNER_TEMP/syscalls.md"
           cat "$RUNNER_TEMP/syscalls.md" >> "$GITHUB_STEP_SUMMARY"
+          # As an annotation too, which the REST API serves.
+          T="$(cat "$RUNNER_TEMP/syscalls.md")"
+          echo "::notice title=syscalls table::${T//$'\n'/%0A}"
           for f in "$RUNNER_TEMP"/tr/*.trace; do echo "=== $f"; cat "$f"; done
 
   # Single core, interleaved rounds, against the same objcopy and mkimage the

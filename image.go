@@ -141,6 +141,19 @@ func (im *Image) WriteFlat(w io.Writer, pad byte, maxSize uint64) (uint64, error
 // span measured as a 227 GiB file on a disk that then filled). A test calls it
 // directly, without CheckFlat in front.
 func (im *Image) writeFlat(w io.Writer, pad byte, base, limit uint64) error {
+	// One segment has no gap before it (base is its address): its bytes go to w
+	// as they are, with no buffer to allocate, fill and flush (go-binfmt/fwimg#33).
+	if len(im.Segments) == 1 {
+		d := im.Segments[0].Data
+		if uint64(len(d)) > limit {
+			return fmt.Errorf("%w: the output passes its limit of %d bytes", ErrTooLarge, limit)
+		}
+		if len(d) == 0 {
+			return nil
+		}
+		_, err := w.Write(d)
+		return err
+	}
 	// A bufio.Writer keeps its first error and refuses everything after it, so
 	// the writes below are not checked one by one: Flush returns it.
 	bw := bufio.NewWriterSize(w, int(min(im.Span(), flatChunk)))
