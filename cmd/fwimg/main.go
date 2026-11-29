@@ -45,7 +45,7 @@ func main() {
 	if probeMain() {
 		return
 	}
-	cmd := RootCmd()
+	cmd := newRoot(needsSubcommands(os.Args[1:]))
 	if err := cmd.Execute(); err != nil {
 		fmt.Fprintln(cmd.ErrOrStderr(), "fwimg:", err)
 		var u usageErr
@@ -146,8 +146,36 @@ func (h hook) String() string     { return "" }
 func (h hook) Set(s string) error { return h.f(s) }
 func (h hook) Type() string       { return "int" }
 
-// RootCmd builds the command.
-func RootCmd() *cobra.Command {
+// RootCmd builds the command, with every subcommand.
+func RootCmd() *cobra.Command { return newRoot(true) }
+
+// needsSubcommands reports whether the command line can reach anything the
+// subcommands info and verify (and cobra's own help and completion) add to the
+// root: their names, a help flag, the completion request. When it cannot, main
+// does not build them, which saves their flags and commands at every start-up
+// (go-binfmt/fwimg#33). The test is deliberately wide: any argument that is, or
+// might be a cluster containing, one of those makes the full tree.
+func needsSubcommands(args []string) bool {
+	if probeEager {
+		return true
+	}
+	for _, a := range args {
+		switch a {
+		case "info", "verify", "help", "completion":
+			return true
+		}
+		if strings.HasPrefix(a, "__complete") || strings.HasPrefix(a, "--help") {
+			return true
+		}
+		if len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.ContainsRune(a, 'h') {
+			return true // -h, or a cluster or attached value that holds an h
+		}
+	}
+	return false
+}
+
+// newRoot builds the command; with sub false it leaves out info and verify.
+func newRoot(sub bool) *cobra.Command {
 	var o options
 	cmd := &cobra.Command{
 		Use:   "fwimg [flags] INPUT",
@@ -239,7 +267,9 @@ manifest) and fwimg verify --manifest FILE IMAGE checks an image against one.`,
 	fl.StringVar(&o.uf2Family, "uf2-family", "", "UF2 family: a name of utils/uf2families.json (rp2040, samd21, ...) or a number; none by default")
 	fl.IntVar(&o.verilogWidth, "verilog-data-width", 1, "Verilog data width in bytes, 1 to 8 (objcopy's name); also how a Verilog input is read")
 	fl.StringVar(&o.verilogEndian, "verilog-endian", "", "Verilog byte order within a word: little or big (default: big for a big-endian ELF, else little); also for a Verilog input")
-	addSubcommands(cmd)
+	if sub {
+		cmd.AddCommand(infoCmd(), verifyCmd())
+	}
 	return cmd
 }
 
