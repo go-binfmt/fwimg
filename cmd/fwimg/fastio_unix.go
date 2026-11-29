@@ -23,12 +23,15 @@ var sysOpen = syscall.Open
 // openFd is open(2) with O_CLOEXEC, which os.OpenFile always adds, retried on
 // EINTR as os does.
 func openFd(path string, flag int, perm uint32) (int, error) {
-	for {
-		fd, err := sysOpen(path, flag|syscall.O_CLOEXEC, perm)
-		if err != syscall.EINTR {
-			return fd, err
+	// Bounded: a signal storm is an error, not a loop.
+	var fd int
+	var err error
+	for range 100 {
+		if fd, err = sysOpen(path, flag|syscall.O_CLOEXEC, perm); err != syscall.EINTR {
+			break
 		}
 	}
+	return fd, err
 }
 
 // openRead opens path read-only as an *os.File that is not registered with the
