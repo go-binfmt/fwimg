@@ -317,6 +317,10 @@ jobs:
           go build -tags floor_debug -o "$RUNNER_TEMP/v-debug" ./internal/floor/cobraonly
           go build -tags floor_elfpatch -o "$RUNNER_TEMP/v-elfpatch" ./internal/floor/cobraonly
           go build -tags floor_fwimg -o "$RUNNER_TEMP/v-fwimglib" ./internal/floor/cobraonly
+          go build -tags floor_json -o "$RUNNER_TEMP/v-json" ./internal/floor/cobraonly
+          go build -tags floor_crypto -o "$RUNNER_TEMP/v-crypto" ./internal/floor/cobraonly
+          go build -tags floor_gzip -o "$RUNNER_TEMP/v-gzip" ./internal/floor/cobraonly
+          go build -tags floor_lz4fdt -o "$RUNNER_TEMP/v-lz4fdt" ./internal/floor/cobraonly
           # The control for the linkage: the same fwimg built with cgo on.
           CGO_ENABLED=1 go build -o "$RUNNER_TEMP/fwimg-cgo" ./cmd/fwimg
           for f in fwimg fwimg-cgo hello cobraonly; do file "$RUNNER_TEMP/$f"; done
@@ -340,7 +344,14 @@ jobs:
             -cmd "+ import runtime/debug=$RUNNER_TEMP/v-debug $RUNNER_TEMP/in.elf $RUNNER_TEMP/o10 $N" \
             -cmd "+ import elfpatch=$RUNNER_TEMP/v-elfpatch $RUNNER_TEMP/in.elf $RUNNER_TEMP/o11 $N" \
             -cmd "+ import fwimg library=$RUNNER_TEMP/v-fwimglib $RUNNER_TEMP/in.elf $RUNNER_TEMP/o12 $N" \
+            -cmd "+ import encoding/json=$RUNNER_TEMP/v-json $RUNNER_TEMP/in.elf $RUNNER_TEMP/o14 $N" \
+            -cmd "+ import crypto md5, sha1, sha256, sha512=$RUNNER_TEMP/v-crypto $RUNNER_TEMP/in.elf $RUNNER_TEMP/o15 $N" \
+            -cmd "+ import compress/gzip=$RUNNER_TEMP/v-gzip $RUNNER_TEMP/in.elf $RUNNER_TEMP/o16 $N" \
+            -cmd "+ import fdt and lz4=$RUNNER_TEMP/v-lz4fdt $RUNNER_TEMP/in.elf $RUNNER_TEMP/o17 $N" \
             -cmd "hello=$RUNNER_TEMP/hello" | tee "$RUNNER_TEMP/ablation.md"
-          { echo; cat "$RUNNER_TEMP/phases.md"; echo; cat "$RUNNER_TEMP/ablation.md"; } >> "$GITHUB_STEP_SUMMARY"
-          T="$(cat "$RUNNER_TEMP/phases.md" "$RUNNER_TEMP/ablation.md"; for f in fwimg fwimg-cgo hello cobraonly; do file "$RUNNER_TEMP/$f"; done)"
+          # What each package's init costs, as the runtime reports it
+          # (GODEBUG=inittrace=1, package runtime): one line per package with init work.
+          { echo '```'; GODEBUG=inittrace=1 "$RUNNER_TEMP/fwimg" --version 2>&1 >/dev/null | grep '^init '; echo '```'; } > "$RUNNER_TEMP/inittrace.md"
+          { echo; cat "$RUNNER_TEMP/phases.md"; echo; cat "$RUNNER_TEMP/ablation.md"; echo; cat "$RUNNER_TEMP/inittrace.md"; } >> "$GITHUB_STEP_SUMMARY"
+          T="$(cat "$RUNNER_TEMP/phases.md" "$RUNNER_TEMP/ablation.md" "$RUNNER_TEMP/inittrace.md"; for f in fwimg fwimg-cgo hello cobraonly; do file "$RUNNER_TEMP/$f"; done)"
           echo "::notice title=ablation table::${T//$'\n'/%0A}"
