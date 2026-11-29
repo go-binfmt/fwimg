@@ -458,3 +458,47 @@ jobs:
           { echo '```'; cat "$T/evidence.md"; echo '```'; echo; cat "$T/ab1.md"; echo; cat "$T/ab2.md"; } >> "$GITHUB_STEP_SUMMARY"
           E="$(cat "$T/evidence.md")"
           echo "::notice title=write A/B evidence::${E//$'\n'/%0A}"
+
+  # Where the 290 to 300 us between a bare cobra root and `fwimg --version`
+  # goes (go-binfmt/fwimg#33): the binary itself (its size, its init and page
+  # faults) or building the command tree. Four builds of cmd/fwimg differ only
+  # by what main does first (probe_*.go, build tags): `exit` ends before the
+  # tree is built, `build` builds it and ends, `lazy+build` builds the root
+  # without the commands info and verify, and the plain build runs --version.
+  # `bare none` is the library with no command line library at all.
+  cli-split:
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version: '1.27.4' }
+      - run: |
+          set -o pipefail
+          T="$RUNNER_TEMP"
+          go build -o "$T/fwimg" ./cmd/fwimg
+          go build -tags fwimg_probe_exit -o "$T/p-exit" ./cmd/fwimg
+          go build -tags fwimg_probe_build -o "$T/p-build" ./cmd/fwimg
+          go build -tags fwimg_probe_build,fwimg_probe_lazy -o "$T/p-lazybuild" ./cmd/fwimg
+          go build -tags fwimg_probe_lazy -o "$T/p-lazyver" ./cmd/fwimg
+          go build -o "$T/hello" ./internal/floor/hello
+          go build -o "$T/cobraonly" ./internal/floor/cobraonly
+          go build -o "$T/bare" ./internal/floor/bare
+          go build -o "$T/startup" ./internal/startup
+          S=$(for f in hello bare cobraonly p-exit fwimg; do printf '%s %s KiB; ' "$f" "$(( $(stat -c %s "$T/$f") / 1024 ))"; done)
+          echo "binary sizes: $S"
+          for run in 1 2; do
+            taskset -c 0 "$T/startup" -rounds 400 \
+              -cmd "hello=$T/hello" \
+              -cmd "bare none=$T/bare none" \
+              -cmd "cobra-only=$T/cobraonly" \
+              -cmd "fwimg binary, main returns first=$T/p-exit" \
+              -cmd "fwimg binary, builds the tree and returns=$T/p-build" \
+              -cmd "same, root only (no info, verify)=$T/p-lazybuild" \
+              -cmd "fwimg --version=$T/fwimg --version" \
+              -cmd "fwimg --version, root only=$T/p-lazyver --version" | tee "$T/split$run.md"
+            M="$(cat "$T/split$run.md")"
+            echo "::notice title=cli split run $run::binary sizes: ${S}%0A${M//$'\n'/%0A}"
+          done
+          { echo "binary sizes: $S"; echo; cat "$T/split1.md"; echo; cat "$T/split2.md"; } >> "$GITHUB_STEP_SUMMARY"

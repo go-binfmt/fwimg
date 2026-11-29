@@ -42,6 +42,9 @@ func version() string {
 var osExit = os.Exit
 
 func main() {
+	if probeMain() {
+		return
+	}
 	cmd := RootCmd()
 	if err := cmd.Execute(); err != nil {
 		fmt.Fprintln(cmd.ErrOrStderr(), "fwimg:", err)
@@ -236,7 +239,7 @@ manifest) and fwimg verify --manifest FILE IMAGE checks an image against one.`,
 	fl.StringVar(&o.uf2Family, "uf2-family", "", "UF2 family: a name of utils/uf2families.json (rp2040, samd21, ...) or a number; none by default")
 	fl.IntVar(&o.verilogWidth, "verilog-data-width", 1, "Verilog data width in bytes, 1 to 8 (objcopy's name); also how a Verilog input is read")
 	fl.StringVar(&o.verilogEndian, "verilog-endian", "", "Verilog byte order within a word: little or big (default: big for a big-endian ELF, else little); also for a Verilog input")
-	cmd.AddCommand(infoCmd(), verifyCmd())
+	addSubcommands(cmd)
 	return cmd
 }
 
