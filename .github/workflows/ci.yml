@@ -323,6 +323,11 @@ jobs:
           go build -tags floor_lz4fdt -o "$RUNNER_TEMP/v-lz4fdt" ./internal/floor/cobraonly
           # The control for the linkage: the same fwimg built with cgo on.
           CGO_ENABLED=1 go build -o "$RUNNER_TEMP/fwimg-cgo" ./cmd/fwimg
+          # The control for the output path (go-binfmt/fwimg#33): the release
+          # before it, built from its tag, timed in the same rounds.
+          git fetch -q --depth=1 origin tag v0.9.3
+          git worktree add -q "$RUNNER_TEMP/base" v0.9.3
+          (cd "$RUNNER_TEMP/base" && go build -o "$RUNNER_TEMP/fwimg-v093" ./cmd/fwimg)
           for f in fwimg fwimg-cgo hello cobraonly; do file "$RUNNER_TEMP/$f"; done
           # The same input fwimg reads, and the size of the output it writes.
           "$RUNNER_TEMP/bench" -write-small "$RUNNER_TEMP/in.elf"
@@ -331,6 +336,7 @@ jobs:
           taskset -c 0 "$RUNNER_TEMP/phases" -rounds 100 | tee "$RUNNER_TEMP/phases.md"
           taskset -c 0 "$RUNNER_TEMP/startup" -rounds 400 \
             -cmd "fwimg=$RUNNER_TEMP/fwimg -O binary -o $RUNNER_TEMP/o0 $RUNNER_TEMP/in.elf" \
+            -cmd "fwimg v0.9.3 (os.OpenFile output)=$RUNNER_TEMP/fwimg-v093 -O binary -o $RUNNER_TEMP/o18 $RUNNER_TEMP/in.elf" \
             -cmd "fwimg built with cgo=$RUNNER_TEMP/fwimg-cgo -O binary -o $RUNNER_TEMP/o13 $RUNNER_TEMP/in.elf" \
             -cmd "cobra-only=$RUNNER_TEMP/cobraonly $RUNNER_TEMP/in.elf $RUNNER_TEMP/o1 $N" \
             -cmd "+ os read only=$RUNNER_TEMP/v-osread $RUNNER_TEMP/in.elf $RUNNER_TEMP/o2 $N" \
