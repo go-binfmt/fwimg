@@ -232,6 +232,9 @@ jobs:
   # runs strace and computes the diff; the raw traces go to the job log.
   strace:
     runs-on: ubuntu-latest
+    # Built as the release builds them, like the bench job.
+    env:
+      CGO_ENABLED: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -260,7 +263,7 @@ jobs:
           mkdir "$RUNNER_TEMP/tr"
           "$RUNNER_TEMP/fwimg" -O binary -o "$RUNNER_TEMP/expect" "$RUNNER_TEMP/in.elf"
           N=$(stat -c %s "$RUNNER_TEMP/expect")
-          "$RUNNER_TEMP/syscalls" -dir "$RUNNER_TEMP/tr" \
+          taskset -c 0 "$RUNNER_TEMP/syscalls" -dir "$RUNNER_TEMP/tr" \
             -cmd "objcopy=$(command -v objcopy) -O binary $RUNNER_TEMP/in.elf $RUNNER_TEMP/s1" \
             -cmd "fwimg=$RUNNER_TEMP/fwimg -O binary -o $RUNNER_TEMP/s2 $RUNNER_TEMP/in.elf" \
             -cmd "fwimg-elfpatch-v0.6.1=$RUNNER_TEMP/fwimg-ep061 -O binary -o $RUNNER_TEMP/s5 $RUNNER_TEMP/in.elf" \

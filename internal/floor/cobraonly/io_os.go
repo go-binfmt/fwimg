@@ -4,8 +4,10 @@ package main
 
 import "os"
 
-// Read with os.ReadFile and write with os.WriteFile, which is what
-// cmd/fwimg does: O_WRONLY|O_CREATE|O_TRUNC, mode 0644.
+// Read with os.ReadFile and write with os.WriteFile: O_WRONLY|O_CREATE|O_TRUNC,
+// mode 0644. Unlike cmd/fwimg, which unlinks an existing output and creates a
+// new file, this truncates it in place, which costs about 180 µs on ext4
+// (go-binfmt/fwimg#33, internal/floor/bare).
 func init() {
 	work = func(in, out string, n int) (int, int, error) {
 		b, err := os.ReadFile(in)
