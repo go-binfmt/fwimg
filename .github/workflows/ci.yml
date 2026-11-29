@@ -461,11 +461,12 @@ jobs:
 
   # Where the 290 to 300 us between a bare cobra root and `fwimg --version`
   # goes (go-binfmt/fwimg#33): the binary itself (its size, its init and page
-  # faults) or building the command tree. Four builds of cmd/fwimg differ only
+  # faults) or building the command tree. Builds of cmd/fwimg differ only
   # by what main does first (probe_*.go, build tags): `exit` ends before the
-  # tree is built, `build` builds it and ends, `lazy+build` builds the root
-  # without the commands info and verify, and the plain build runs --version.
-  # `bare none` is the library with no command line library at all.
+  # tree is built, `build` builds it and ends; `eager` is the control that
+  # builds info and verify at every start, the plain build builds them only
+  # when the command line can reach them. `bare none` is the library with no
+  # command line library at all.
   cli-split:
     runs-on: ubuntu-latest
     env:
@@ -480,8 +481,11 @@ jobs:
           go build -o "$T/fwimg" ./cmd/fwimg
           go build -tags fwimg_probe_exit -o "$T/p-exit" ./cmd/fwimg
           go build -tags fwimg_probe_build -o "$T/p-build" ./cmd/fwimg
-          go build -tags fwimg_probe_build,fwimg_probe_lazy -o "$T/p-lazybuild" ./cmd/fwimg
-          go build -tags fwimg_probe_lazy -o "$T/p-lazyver" ./cmd/fwimg
+          # The control: every subcommand built at every start (the release
+          # before the lazy build).
+          go build -tags fwimg_probe_eager -o "$T/p-eager" ./cmd/fwimg
+          go build -o "$T/bench" ./internal/bench
+          "$T/bench" -write-small "$T/in.elf"
           go build -o "$T/hello" ./internal/floor/hello
           go build -o "$T/cobraonly" ./internal/floor/cobraonly
           go build -o "$T/bare" ./internal/floor/bare
@@ -495,9 +499,11 @@ jobs:
               -cmd "cobra-only=$T/cobraonly" \
               -cmd "fwimg binary, main returns first=$T/p-exit" \
               -cmd "fwimg binary, builds the tree and returns=$T/p-build" \
-              -cmd "same, root only (no info, verify)=$T/p-lazybuild" \
+              -cmd "bare flat (no command line library)=$T/bare flat $T/in.elf $T/o1" \
+              -cmd "fwimg --version, every subcommand built=$T/p-eager --version" \
               -cmd "fwimg --version=$T/fwimg --version" \
-              -cmd "fwimg --version, root only=$T/p-lazyver --version" | tee "$T/split$run.md"
+              -cmd "fwimg conversion, every subcommand built=$T/p-eager -O binary -o $T/o2 $T/in.elf" \
+              -cmd "fwimg conversion=$T/fwimg -O binary -o $T/o3 $T/in.elf" | tee "$T/split$run.md"
             M="$(cat "$T/split$run.md")"
             echo "::notice title=cli split run $run::binary sizes: ${S}%0A${M//$'\n'/%0A}"
           done
