@@ -343,6 +343,17 @@ runner (1 KiB, `-O binary`, 60 rounds, Ubuntu x86-64, one core):
 
 About 350µs of the gap is fwimg's own work, beyond the noise; it is tracked in
 go-binfmt/fwimg#2. `internal/startup` times processes and counts page faults.
+
+Package initialisation is not where that time goes. `GODEBUG=inittrace=1`
+(package runtime) puts every init of the fwimg binary at 0 to 22µs, 45µs for the
+runtime itself, and the CI ablation adds each import group to cobra-only
+(Ubuntu x86-64, one core, 400 rounds, cobra-only 1.37ms): `encoding/json` 1.32ms,
+`crypto/md5`, `sha1`, `sha256` and `sha512` 1.33ms, `compress/gzip` 1.32ms, fdt
+and lz4 1.36ms, so each is inside the noise, with 0 to 7 more page faults. What
+does add up is the work: writing the output file +240µs (the same in objcopy),
+one `Flatten` +60µs and 23 faults, the fwimg library's code +30µs and 15 faults
+(1.75ms for fwimg in all). Removing imports cannot close
+go-binfmt/fwimg#33; the write path can.
 From 4 MiB up it is even or faster, and mkimage is far slower.
 
 The decode rows (`-I ihex` / `-I srec` to a flat binary, reading a text file
