@@ -17,11 +17,14 @@ import (
 // is never polled, so these helpers open it with the open(2) of package syscall
 // and skip the registration.
 
+// sysOpen is replaceable in tests: open(2) is not interrupted on demand.
+var sysOpen = syscall.Open
+
 // openFd is open(2) with O_CLOEXEC, which os.OpenFile always adds, retried on
 // EINTR as os does.
 func openFd(path string, flag int, perm uint32) (int, error) {
 	for {
-		fd, err := syscall.Open(path, flag|syscall.O_CLOEXEC, perm)
+		fd, err := sysOpen(path, flag|syscall.O_CLOEXEC, perm)
 		if err != syscall.EINTR {
 			return fd, err
 		}

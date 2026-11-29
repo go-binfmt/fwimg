@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -73,4 +74,22 @@ func TestOpenReadErrors(t *testing.T) {
 	if _, err := openFile(missing, os.O_RDONLY, 0); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("openFile on a missing file: %v", err)
 	}
+}
+
+// An open interrupted by a signal is made again, as os.OpenFile does.
+func TestOpenFdRetriesEINTR(t *testing.T) {
+	calls := 0
+	old := sysOpen
+	sysOpen = func(path string, flag int, perm uint32) (int, error) {
+		if calls++; calls == 1 {
+			return -1, syscall.EINTR
+		}
+		return old(path, flag, perm)
+	}
+	defer func() { sysOpen = old }()
+	f, err := openFile(os.DevNull, os.O_RDONLY, 0)
+	if err != nil || calls != 2 {
+		t.Fatalf("after EINTR: %v, %d calls", err, calls)
+	}
+	f.Close()
 }

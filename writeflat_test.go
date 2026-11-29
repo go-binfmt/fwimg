@@ -124,3 +124,16 @@ func TestWriteFlatRefusals(t *testing.T) {
 		t.Errorf("gap then segment: err = %v", err)
 	}
 }
+
+// A segment with no bytes is not a write: a writer that refuses an empty Write
+// (a pipe, a device) is never called.
+func TestWriteFlatEmptySegmentWritesNothing(t *testing.T) {
+	im := &Image{Segments: []Segment{{Addr: 0x100, Data: []byte{}}}}
+	if _, err := im.WriteFlat(refuseAll{}, 0, 0); err != nil {
+		t.Errorf("an empty segment reached the writer: %v", err)
+	}
+}
+
+type refuseAll struct{}
+
+func (refuseAll) Write([]byte) (int, error) { return 0, errSink }
