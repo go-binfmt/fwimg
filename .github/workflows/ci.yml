@@ -173,7 +173,7 @@ jobs:
         with: { node-version: '24' }
       # wazero, pinned: the Go distribution's wasip1 wrapper runs it by name.
       - name: wazero
-        run: GOBIN="$RUNNER_TEMP/bin" go install github.com/tetratelabs/wazero/cmd/wazero@v1.12.0 && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+        run: GOBIN="$RUNNER_TEMP/bin" go -C "${{ github.workspace }}/tools/wazero" install github.com/tetratelabs/wazero/cmd/wazero && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: same bytes as the native build (js under node, wasip1 under wazero, playground engine)
         env: { FWIMG_REQUIRE_WASM: "1", GOWASIRUNTIME: wazero }
         run: go test -count=1 -v -run 'TestWasmSameBytesAsNative' ./cmd/fwimg
@@ -195,7 +195,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: '24' }
       - name: wazero
-        run: GOBIN="$RUNNER_TEMP/bin" go install github.com/tetratelabs/wazero/cmd/wazero@v1.12.0 && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+        run: GOBIN="$RUNNER_TEMP/bin" go -C "${{ github.workspace }}/tools/wazero" install github.com/tetratelabs/wazero/cmd/wazero && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: |
           set -o pipefail
           go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/fwimg" ./cmd/fwimg
