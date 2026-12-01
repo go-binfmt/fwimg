@@ -361,6 +361,8 @@ From [uf2]: 512-byte blocks, all fields little-endian `uint32`:
 Payload size and target address 4-byte aligned; "256 is always correct".
 Family IDs: `utils/uf2families.json` in the same repository; fwimg embeds a
 copy pinned by commit and tests it against that file.
+The header has no entry-point field, so a UF2 file cannot carry a start address;
+`EncodeUF2` writes none (uf2.go), and `-O uf2` drops an explicit `--entry` silently (#45).
 
 ---
 
