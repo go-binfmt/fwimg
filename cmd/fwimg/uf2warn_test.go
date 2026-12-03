@@ -33,7 +33,7 @@ func TestUF2EntryWarning(t *testing.T) {
 	}
 	for _, flag := range []string{"--entry", "--set-start"} {
 		gotErr, got := build(flag+".uf2", flag, "0x80010")
-		if want := "fwimg: warning: UF2 has no start-address field; --entry 0x80010 is not written\n"; gotErr != want {
+		if want := "fwimg: warning: UF2 has no start-address field; start address 0x80010 is not written\n"; gotErr != want {
 			t.Errorf("%s: stderr = %q, want %q", flag, gotErr, want)
 		}
 		if !bytes.Equal(got, plain) {
