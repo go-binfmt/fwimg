@@ -18,7 +18,7 @@ import (
 
 	"github.com/go-binfmt/elfpatch"
 	"github.com/go-binfmt/fwimg"
-	"github.com/spf13/cobra"
+	"github.com/go-hamadryad/hamadryad/cobra"
 )
 
 // Version may be set with -ldflags "-X main.Version=..."; otherwise the module
