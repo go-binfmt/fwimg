@@ -356,8 +356,8 @@ quoted). Measured 2026-12-04, go1.27.4, darwin/arm64 (Apple M4 Max), one
 
 | control | allocs/op | B/op |
 |---|---:|---:|
-| v0.9.7, spf13/cobra v1.10.2 | 32 | 4757 |
-| v0.10.0, hamadryad v0.7.0 cobra | 15 | 2433 |
+| v0.9.7, spf13/cobra v1.10.2 | 31 | 4676 |
+| v0.10.0, hamadryad v0.7.0 cobra | 14 | 2353 |
 
 About 350µs of the gap is fwimg's own work, beyond the noise; it is tracked in
 go-binfmt/fwimg#2. `internal/startup` times processes and counts page faults.
@@ -503,8 +503,8 @@ bytes.
 ## Command-line output since v0.10.0
 
 Since v0.10.0 the CLI uses hamadryad's cobra package, whose flag parsing follows
-pflag v1.1.0: `--help` prints the `true` or `false` value on boolean flags, and
-the errors for a bad flag value are worded as pflag v1.1.0 words them. Scripts
+pflag v1.1.0: `--help` prints a literal `[=true|false]` placeholder after
+each boolean flag, and the errors for a bad flag value are worded as pflag v1.1.0 words them. Scripts
 that match the older text of `--help` or of those errors need the new wording.
 
 ## Development

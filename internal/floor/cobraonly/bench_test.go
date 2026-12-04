@@ -12,7 +12,7 @@ func BenchmarkRootCmd(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		c := RootCmd()
-		c.SetArgs(nil)
+		c.SetArgs([]string{})
 		c.SetOut(io.Discard)
 		c.SetErr(io.Discard)
 		if err := c.Execute(); err != nil {
