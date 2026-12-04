@@ -7,8 +7,9 @@ import (
 )
 
 // #45 names --change-start too: it moves the start address on the user's
-// request, and UF2 drops the result just as it drops --entry. Its aliases
-// (--change-addresses, --adjust-vma) also move the start address.
+// request, and UF2 drops the result just as it drops --entry. All of --entry,
+// --set-start, --change-start, --change-addresses and --adjust-vma set or move
+// the start address.
 func TestUF2ChangeStartWarns(t *testing.T) {
 	in := simple(t)
 	dir := t.TempDir()
