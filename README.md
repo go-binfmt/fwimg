@@ -10,8 +10,8 @@ Turn an ELF executable into the image a fixed-address target loads: a **flat
 binary** (`objcopy -O binary`), a **Motorola S-record** (`objcopy -O srec`), an
 **Intel HEX** file (`objcopy -O ihex`), a legacy **U-Boot uImage**
 (`mkimage`, optionally gzip or lz4 compressed), a **UF2** file (`uf2conv.py`)
-or a **Verilog hex** memory file (`objcopy -O verilog`). Pure Go (plus cobra
-for the CLI and the lz4 library), no binutils, no U-Boot tools, static
+or a **Verilog hex** memory file (`objcopy -O verilog`). Pure Go (plus
+hamadryad's cobra-compatible API for the CLI and the lz4 library), no binutils, no U-Boot tools, static
 binaries for Linux, macOS, the BSDs and Windows.
 
 ```
