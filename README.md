@@ -11,8 +11,8 @@ binary** (`objcopy -O binary`), a **Motorola S-record** (`objcopy -O srec`), an
 **Intel HEX** file (`objcopy -O ihex`), a legacy **U-Boot uImage**
 (`mkimage`, optionally gzip or lz4 compressed), a **UF2** file (`uf2conv.py`)
 or a **Verilog hex** memory file (`objcopy -O verilog`). Pure Go (plus
-hamadryad's cobra-compatible API for the CLI and the lz4 library), no binutils, no U-Boot tools, static
-binaries for Linux, macOS, the BSDs and Windows.
+hamadryad's cobra-compatible API for the CLI and the lz4 library), no binutils,
+no U-Boot tools, static binaries for Linux, macOS, the BSDs and Windows.
 
 ```
 go install github.com/go-binfmt/fwimg/cmd/fwimg@latest
@@ -337,12 +337,27 @@ The 1 KiB rows above were measured before fwimg stopped importing `debug/elf`
 (v0.2.0 reads the program headers with `elfpatch.Parse` instead, which removes
 `debug/dwarf`, `compress/flate` and `internal/zstd` from the process). A Go
 process that does nothing already costs about as much as objcopy at this size,
-and cobra adds most of the rest. The CI `bench` job prints that floor on the
-runner (1 KiB, `-O binary`, 60 rounds, Ubuntu x86-64, one core):
+and the command tree adds most of the rest. The CI `bench` job prints that floor
+on the runner. The times below were measured with spf13/cobra v1.10.2, before
+v0.10.0 (the CLI now imports hamadryad's cobra package, and the cobra-only
+control with it), so they are not the numbers of the current binary (1 KiB,
+`-O binary`, 60 rounds, Ubuntu x86-64, one core):
 
 | objcopy | fwimg | cobra-only | hello (empty main) | fwimg minus cobra-only | noise |
 |---:|---:|---:|---:|---:|---:|
 | 1.626ms | 2.625ms | 2.274ms | 1.384ms | 348µs | 86µs |
+
+What has been re-measured since is the allocation count of the control itself
+(`BenchmarkRootCmd` in `internal/floor/cobraonly`: build the empty command and
+run it with no arguments; allocation counts are exact under load, so the 1-minute
+load of 17 on the measuring machine does not matter for them, and no time is
+quoted). Measured 2026-12-04, go1.27.4, darwin/arm64 (Apple M4 Max), one
+`go test -bench BenchmarkRootCmd -benchtime 2000x` run per tree:
+
+| control | allocs/op | B/op |
+|---|---:|---:|
+| v0.9.7, spf13/cobra v1.10.2 | 32 | 4757 |
+| v0.10.0, hamadryad v0.7.0 cobra | 15 | 2433 |
 
 About 350µs of the gap is fwimg's own work, beyond the noise; it is tracked in
 go-binfmt/fwimg#2. `internal/startup` times processes and counts page faults.
@@ -484,6 +499,13 @@ The two `fwimg info` runs (they hash the whole image) take about 1.5 s on a
 so they are off the critical path. The docs repository runs the playground in
 headless Chrome in CI and compares every downloaded format with native fwimg's
 bytes.
+
+## Command-line output since v0.10.0
+
+Since v0.10.0 the CLI uses hamadryad's cobra package, whose flag parsing follows
+pflag v1.1.0: `--help` prints the `true` or `false` value on boolean flags, and
+the errors for a bad flag value are worded as pflag v1.1.0 words them. Scripts
+that match the older text of `--help` or of those errors need the new wording.
 
 ## Development
 
