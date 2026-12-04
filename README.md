@@ -127,7 +127,7 @@ fwimg -I verilog --verilog-data-width 4 -O ihex -o fw.hex mem.hex
   magics, block numbers, the block count and the flags are checked, and a file
   container or a not-main-flash block is refused. UF2 has no start-address
   field, so the start address (an ELF's entry or `--entry`) is not written, and an
-  explicit `--entry` / `--set-start` or `--change-start` (and its aliases) prints a warning on stderr saying so (the
+  `--entry`, `--set-start`, `--change-start`, `--change-addresses` or `--adjust-vma` (all of which set or move the start address) prints a warning on stderr saying so (the
   exit status and the output are unchanged; an ELF's own entry does not warn).
 * **`-O verilog`** is objcopy's `$readmemh` layout: `@ADDRESS` lines in
   uppercase hex and CRLF line ends. `--verilog-data-width 1..8` is the word
