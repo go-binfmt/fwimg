@@ -604,6 +604,11 @@ func run(o *options, input string) (err error) {
 	case "fit":
 		out, _, err = fit(o, im, src, arch, hasEntry, entry, fo)
 	case "uf2":
+		// A UF2 block has no start-address field. Only a value the user gave is
+		// reported: the input's own entry is not something they asked to keep.
+		if o.entry != "" || o.startIncr != "" {
+			fmt.Fprintf(o.errw, "fwimg: warning: UF2 has no start-address field; start address 0x%x is not written\n", entry)
+		}
 		out, err = fwimg.EncodeUF2(im, fwimg.UF2Options{Family: o.family})
 	case "verilog":
 		out, err = fwimg.EncodeVerilog(im, o.vopts)

@@ -362,7 +362,7 @@ Payload size and target address 4-byte aligned; "256 is always correct".
 Family IDs: `utils/uf2families.json` in the same repository; fwimg embeds a
 copy pinned by commit and tests it against that file.
 The header has no entry-point field, so a UF2 file cannot carry a start address;
-`EncodeUF2` writes none (uf2.go), and `-O uf2` drops an explicit `--entry` silently (#45).
+`EncodeUF2` writes none (uf2.go), and `-O uf2` warns on stderr when an explicit `--entry` / `--set-start` or `--change-start` (and its aliases) is given (the value is not written; exit status and output unchanged; an ELF's own entry does not warn) (#45).
 
 ---
 
