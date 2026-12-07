@@ -16,6 +16,7 @@ no U-Boot tools, static binaries for Linux, macOS, the BSDs and Windows.
 
 ```
 go install github.com/go-binfmt/fwimg/cmd/fwimg@latest
+go install -tags hamadryad github.com/go-binfmt/fwimg/cmd/fwimg@latest   # + pre-built --help/--usage tables (release binaries have them)
 
 fwimg -O binary -o kernel.img kernel.elf                 # Raspberry Pi kernel.img, QEMU -kernel
 fwimg -O ihex   -o fw.hex fw.elf                         # flash programmer
