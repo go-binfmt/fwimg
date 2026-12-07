@@ -16,6 +16,7 @@ no U-Boot tools, static binaries for Linux, macOS, the BSDs and Windows.
 
 ```
 go install github.com/go-binfmt/fwimg/cmd/fwimg@latest
+go install -tags hamadryad github.com/go-binfmt/fwimg/cmd/fwimg@latest   # + pre-built --help/--usage tables (release binaries have them)
 
 fwimg -O binary -o kernel.img kernel.elf                 # Raspberry Pi kernel.img, QEMU -kernel
 fwimg -O ihex   -o fw.hex fw.elf                         # flash programmer
@@ -484,7 +485,14 @@ those two rows are not to be read. Every wasm run is a process that starts
 node or wazero and compiles the module (a 100 to 400 ms floor, the 1 KiB
 rows); at 32 MiB wasm is 4.6x to 13x slower than native. That is an open
 defect on the performance rule, not a gate. The module
-is 7.2 MB (1.9 MB with `gzip -9`).
+is 7.1 MB (1.9 MB with `gzip -9`), built as the release builds it
+(`-tags hamadryad`, `-s -w`; 7106325 bytes and 1901097 bytes on Go 1.27.4,
+macOS host; the `wasm` job prints the CI figure). Without the tag it is 7082624
+bytes. The `wasm-bench` and `bench` tables above were measured before the
+generated help tables existed, on binaries built without the tag; the
+`startup` and `syscalls` lanes now time the release build (`-tags hamadryad`)
+and the `startup` lane also times an untagged row, which is what
+`go install` builds.
 
 What a browser user pays is not that process table: the Worker compiles the
 module once and instantiates it for each conversion. `playground/bench.js` runs

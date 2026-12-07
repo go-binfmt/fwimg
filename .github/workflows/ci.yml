@@ -39,6 +39,8 @@ jobs:
           echo "FWIMG_UF2CONV=$d/uf2conv.py" >> "$GITHUB_ENV"
           echo "FWIMG_UF2_FAMILIES=$d/uf2families.json" >> "$GITHUB_ENV"
       - run: go vet ./...
+      - name: go vet with the hamadryad tag
+        run: go vet -tags hamadryad ./...
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       # -race and -count=1: a cached PASS must not stand in for this run. The
@@ -48,6 +50,10 @@ jobs:
         run: go test -race -count=1 -v -run 'Differential' ./...
       - name: test everything else
         run: go test -race -count=1 ./...
+      # The generated help/usage tables (cmd/fwimg/zz_hamadryad_prebuilt*.go) are
+      # behind the hamadryad tag; their test fails when the tables are stale.
+      - name: test with the hamadryad tag (pre-built help and usage)
+        run: go test -tags hamadryad -race -count=1 ./...
 
   # 32-bit: every size is an int there, and a bound that is only right in 64
   # bits is the kind of bug a 64-bit lane cannot show. Runs natively on the
@@ -175,12 +181,14 @@ jobs:
       - name: wazero
         run: GOBIN="$RUNNER_TEMP/bin" go -C "${{ github.workspace }}/tools/wazero" install github.com/tetratelabs/wazero/cmd/wazero && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: same bytes as the native build (js under node, wasip1 under wazero, playground engine)
-        env: { FWIMG_REQUIRE_WASM: "1", GOWASIRUNTIME: wazero }
+        # GOFLAGS carries the tag into the test's own native, js and wasip1
+        # `go build` calls, so the bytes compared are the release binaries'.
+        env: { FWIMG_REQUIRE_WASM: "1", GOWASIRUNTIME: wazero, GOFLAGS: "-tags=hamadryad" }
         run: go test -count=1 -v -run 'TestWasmSameBytesAsNative' ./cmd/fwimg
       - name: the size of the .wasm
         run: |
           set -eu
-          GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/fwimg.wasm" ./cmd/fwimg
+          GOOS=js GOARCH=wasm go build -tags hamadryad -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/fwimg.wasm" ./cmd/fwimg
           gzip -9 -c "$RUNNER_TEMP/fwimg.wasm" > "$RUNNER_TEMP/fwimg.wasm.gz"
           echo "fwimg.wasm (js, -s -w): $(stat -c %s "$RUNNER_TEMP/fwimg.wasm") bytes, gzip -9: $(stat -c %s "$RUNNER_TEMP/fwimg.wasm.gz") bytes" | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -198,9 +206,9 @@ jobs:
         run: GOBIN="$RUNNER_TEMP/bin" go -C "${{ github.workspace }}/tools/wazero" install github.com/tetratelabs/wazero/cmd/wazero && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: |
           set -o pipefail
-          go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/fwimg" ./cmd/fwimg
-          GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/fwimg-js.wasm" ./cmd/fwimg
-          GOOS=wasip1 GOARCH=wasm go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/fwimg-wasip1.wasm" ./cmd/fwimg
+          go build -tags hamadryad -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/fwimg" ./cmd/fwimg
+          GOOS=js GOARCH=wasm go build -tags hamadryad -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/fwimg-js.wasm" ./cmd/fwimg
+          GOOS=wasip1 GOARCH=wasm go build -tags hamadryad -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/fwimg-wasip1.wasm" ./cmd/fwimg
           go build -o "$RUNNER_TEMP/wasmbench" ./internal/wasmbench
           uptime
           taskset -c 0 "$RUNNER_TEMP/wasmbench" -native "$RUNNER_TEMP/fwimg" -js "$RUNNER_TEMP/fwimg-js.wasm" -wasi "$RUNNER_TEMP/fwimg-wasip1.wasm" -rounds 15 | tee "$RUNNER_TEMP/wasmbench.md"
@@ -246,7 +254,7 @@ jobs:
           set -o pipefail
           go build -o "$RUNNER_TEMP/bench" ./internal/bench
           "$RUNNER_TEMP/bench" -write-small "$RUNNER_TEMP/in.elf"
-          go build -o "$RUNNER_TEMP/fwimg" ./cmd/fwimg
+          go build -tags hamadryad -o "$RUNNER_TEMP/fwimg" ./cmd/fwimg
           go build -o "$RUNNER_TEMP/hello" ./internal/floor/hello
           go build -o "$RUNNER_TEMP/cobraonly" ./internal/floor/cobraonly
           go build -tags floor_osio -o "$RUNNER_TEMP/v-osio" ./internal/floor/cobraonly
@@ -256,7 +264,7 @@ jobs:
           cp go.mod "$RUNNER_TEMP/old.mod"; cp go.sum "$RUNNER_TEMP/old.sum"
           go mod edit -modfile="$RUNNER_TEMP/old.mod" -require=github.com/go-binfmt/elfpatch@v0.6.1
           go mod download -modfile="$RUNNER_TEMP/old.mod" github.com/go-binfmt/elfpatch
-          go build -modfile="$RUNNER_TEMP/old.mod" -o "$RUNNER_TEMP/fwimg-ep061" ./cmd/fwimg
+          go build -tags hamadryad -modfile="$RUNNER_TEMP/old.mod" -o "$RUNNER_TEMP/fwimg-ep061" ./cmd/fwimg
           git fetch -q --depth=1 origin tag v0.9.3
           git worktree add -q "$RUNNER_TEMP/base" v0.9.3
           (cd "$RUNNER_TEMP/base" && go build -o "$RUNNER_TEMP/fwimg-v093" ./cmd/fwimg)
@@ -303,7 +311,7 @@ jobs:
           done
       - run: |
           set -o pipefail
-          go build -o "$RUNNER_TEMP/fwimg" ./cmd/fwimg
+          go build -tags hamadryad -o "$RUNNER_TEMP/fwimg" ./cmd/fwimg
           go build -o "$RUNNER_TEMP/hello" ./internal/floor/hello
           go build -o "$RUNNER_TEMP/cobraonly" ./internal/floor/cobraonly
           go build -o "$RUNNER_TEMP/bench" ./internal/bench
@@ -336,7 +344,11 @@ jobs:
           go build -tags floor_gzip -o "$RUNNER_TEMP/v-gzip" ./internal/floor/cobraonly
           go build -tags floor_lz4fdt -o "$RUNNER_TEMP/v-lz4fdt" ./internal/floor/cobraonly
           # The control for the linkage: the same fwimg built with cgo on.
-          CGO_ENABLED=1 go build -o "$RUNNER_TEMP/fwimg-cgo" ./cmd/fwimg
+          CGO_ENABLED=1 go build -tags hamadryad -o "$RUNNER_TEMP/fwimg-cgo" ./cmd/fwimg
+          # `fwimg` above is built as the release builds it, with -tags hamadryad
+          # (pre-built help and usage). This one is the same tree without the tag:
+          # it is what `go install .../cmd/fwimg@latest` builds.
+          go build -o "$RUNNER_TEMP/fwimg-notag" ./cmd/fwimg
           # The control for the output path (go-binfmt/fwimg#33): the release
           # before it, built from its tag, timed in the same rounds.
           git fetch -q --depth=1 origin tag v0.9.3
@@ -346,7 +358,7 @@ jobs:
           cp go.mod "$RUNNER_TEMP/old.mod"; cp go.sum "$RUNNER_TEMP/old.sum"
           go mod edit -modfile="$RUNNER_TEMP/old.mod" -require=github.com/go-binfmt/elfpatch@v0.6.1
           go mod download -modfile="$RUNNER_TEMP/old.mod" github.com/go-binfmt/elfpatch
-          go build -modfile="$RUNNER_TEMP/old.mod" -o "$RUNNER_TEMP/fwimg-ep061" ./cmd/fwimg
+          go build -tags hamadryad -modfile="$RUNNER_TEMP/old.mod" -o "$RUNNER_TEMP/fwimg-ep061" ./cmd/fwimg
           for f in fwimg fwimg-cgo hello cobraonly; do file "$RUNNER_TEMP/$f"; done
           # The same input fwimg reads, and the size of the output it writes.
           "$RUNNER_TEMP/bench" -write-small "$RUNNER_TEMP/in.elf"
@@ -354,7 +366,8 @@ jobs:
           N=$(stat -c %s "$RUNNER_TEMP/expect")
           taskset -c 0 "$RUNNER_TEMP/phases" -rounds 100 | tee "$RUNNER_TEMP/phases.md"
           taskset -c 0 "$RUNNER_TEMP/startup" -rounds 400 \
-            -cmd "fwimg=$RUNNER_TEMP/fwimg -O binary -o $RUNNER_TEMP/o0 $RUNNER_TEMP/in.elf" \
+            -cmd "fwimg (release build, -tags hamadryad)=$RUNNER_TEMP/fwimg -O binary -o $RUNNER_TEMP/o0 $RUNNER_TEMP/in.elf" \
+            -cmd "fwimg without the tag (go install)=$RUNNER_TEMP/fwimg-notag -O binary -o $RUNNER_TEMP/o20 $RUNNER_TEMP/in.elf" \
             -cmd "fwimg with elfpatch v0.6.1 (os.Open input)=$RUNNER_TEMP/fwimg-ep061 -O binary -o $RUNNER_TEMP/o19 $RUNNER_TEMP/in.elf" \
             -cmd "fwimg v0.9.3 (os.OpenFile output)=$RUNNER_TEMP/fwimg-v093 -O binary -o $RUNNER_TEMP/o18 $RUNNER_TEMP/in.elf" \
             -cmd "fwimg built with cgo=$RUNNER_TEMP/fwimg-cgo -O binary -o $RUNNER_TEMP/o13 $RUNNER_TEMP/in.elf" \
