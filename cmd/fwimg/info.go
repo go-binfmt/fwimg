@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/go-binfmt/fwimg"
-	"github.com/spf13/cobra"
+	"github.com/go-hamadryad/hamadryad/cobra"
 )
 
 // inputFlags are the flags that say how to read an input, the same on every

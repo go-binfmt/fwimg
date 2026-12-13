@@ -28,3 +28,17 @@ func BenchmarkStartupBuild(b *testing.B) {
 		_ = RootCmd()
 	}
 }
+
+// BenchmarkStartupHelp is the same as BenchmarkStartupVersion for --help.
+func BenchmarkStartupHelp(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		c := RootCmd()
+		c.SetArgs([]string{"--help"})
+		c.SetOut(io.Discard)
+		c.SetErr(io.Discard)
+		if err := c.Execute(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

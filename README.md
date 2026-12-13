@@ -10,12 +10,13 @@ Turn an ELF executable into the image a fixed-address target loads: a **flat
 binary** (`objcopy -O binary`), a **Motorola S-record** (`objcopy -O srec`), an
 **Intel HEX** file (`objcopy -O ihex`), a legacy **U-Boot uImage**
 (`mkimage`, optionally gzip or lz4 compressed), a **UF2** file (`uf2conv.py`)
-or a **Verilog hex** memory file (`objcopy -O verilog`). Pure Go (plus cobra
-for the CLI and the lz4 library), no binutils, no U-Boot tools, static
-binaries for Linux, macOS, the BSDs and Windows.
+or a **Verilog hex** memory file (`objcopy -O verilog`). Pure Go (plus
+hamadryad's cobra-compatible API for the CLI and the lz4 library), no binutils,
+no U-Boot tools, static binaries for Linux, macOS, the BSDs and Windows.
 
 ```
 go install github.com/go-binfmt/fwimg/cmd/fwimg@latest
+go install -tags hamadryad github.com/go-binfmt/fwimg/cmd/fwimg@latest   # + pre-built --help/--usage tables (release binaries have them)
 
 fwimg -O binary -o kernel.img kernel.elf                 # Raspberry Pi kernel.img, QEMU -kernel
 fwimg -O ihex   -o fw.hex fw.elf                         # flash programmer
@@ -125,7 +126,10 @@ fwimg -I verilog --verilog-data-width 4 -O ihex -o fw.hex mem.hex
   `--uf2-family NAME|NUMBER` sets the family ID (the table is the one of
   microsoft/uf2 at a pinned commit; `0` is refused). The reader is strict:
   magics, block numbers, the block count and the flags are checked, and a file
-  container or a not-main-flash block is refused.
+  container or a not-main-flash block is refused. UF2 has no start-address
+  field, so the start address (an ELF's entry or `--entry`) is not written, and an
+  `--entry`, `--set-start`, `--change-start`, `--change-addresses` or `--adjust-vma` (all of which set or move the start address) prints a warning on stderr saying so (the
+  exit status and the output are unchanged; an ELF's own entry does not warn).
 * **`-O verilog`** is objcopy's `$readmemh` layout: `@ADDRESS` lines in
   uppercase hex and CRLF line ends. `--verilog-data-width 1..8` is the word
   width in bytes; `--verilog-endian little|big` orders the bytes within a word
@@ -334,12 +338,27 @@ The 1 KiB rows above were measured before fwimg stopped importing `debug/elf`
 (v0.2.0 reads the program headers with `elfpatch.Parse` instead, which removes
 `debug/dwarf`, `compress/flate` and `internal/zstd` from the process). A Go
 process that does nothing already costs about as much as objcopy at this size,
-and cobra adds most of the rest. The CI `bench` job prints that floor on the
-runner (1 KiB, `-O binary`, 60 rounds, Ubuntu x86-64, one core):
+and the command tree adds most of the rest. The CI `bench` job prints that floor
+on the runner. The times below were measured with spf13/cobra v1.10.2, before
+v0.10.0 (the CLI now imports hamadryad's cobra package, and the cobra-only
+control with it), so they are not the numbers of the current binary (1 KiB,
+`-O binary`, 60 rounds, Ubuntu x86-64, one core):
 
 | objcopy | fwimg | cobra-only | hello (empty main) | fwimg minus cobra-only | noise |
 |---:|---:|---:|---:|---:|---:|
 | 1.626ms | 2.625ms | 2.274ms | 1.384ms | 348µs | 86µs |
+
+What has been re-measured since is the allocation count of the control itself
+(`BenchmarkRootCmd` in `internal/floor/cobraonly`: build the empty command and
+run it with no arguments; allocation counts are exact under load, so the 1-minute
+load of 17 on the measuring machine does not matter for them, and no time is
+quoted). Measured 2026-12-04, go1.27.4, darwin/arm64 (Apple M4 Max), one
+`go test -bench BenchmarkRootCmd -benchtime 2000x` run per tree:
+
+| control | allocs/op | B/op |
+|---|---:|---:|
+| v0.9.7, spf13/cobra v1.10.2 | 31 | 4676 |
+| v0.10.0, hamadryad v0.7.0 cobra | 14 | 2353 |
 
 About 350µs of the gap is fwimg's own work, beyond the noise; it is tracked in
 go-binfmt/fwimg#2. `internal/startup` times processes and counts page faults.
@@ -466,7 +485,14 @@ those two rows are not to be read. Every wasm run is a process that starts
 node or wazero and compiles the module (a 100 to 400 ms floor, the 1 KiB
 rows); at 32 MiB wasm is 4.6x to 13x slower than native. That is an open
 defect on the performance rule, not a gate. The module
-is 7.2 MB (1.9 MB with `gzip -9`).
+is 7.1 MB (1.9 MB with `gzip -9`), built as the release builds it
+(`-tags hamadryad`, `-s -w`; 7106325 bytes and 1901097 bytes on Go 1.27.4,
+macOS host; the `wasm` job prints the CI figure). Without the tag it is 7082624
+bytes. The `wasm-bench` and `bench` tables above were measured before the
+generated help tables existed, on binaries built without the tag; the
+`startup` and `syscalls` lanes now time the release build (`-tags hamadryad`)
+and the `startup` lane also times an untagged row, which is what
+`go install` builds.
 
 What a browser user pays is not that process table: the Worker compiles the
 module once and instantiates it for each conversion. `playground/bench.js` runs
@@ -481,6 +507,13 @@ The two `fwimg info` runs (they hash the whole image) take about 1.5 s on a
 so they are off the critical path. The docs repository runs the playground in
 headless Chrome in CI and compares every downloaded format with native fwimg's
 bytes.
+
+## Command-line output since v0.10.0
+
+Since v0.10.0 the CLI uses hamadryad's cobra package, whose flag parsing follows
+pflag v1.1.0: `--help` prints a literal `[=true|false]` placeholder after
+each boolean flag, and the errors for a bad flag value are worded as pflag v1.1.0 words them. Scripts
+that match the older text of `--help` or of those errors need the new wording.
 
 ## Development
 
