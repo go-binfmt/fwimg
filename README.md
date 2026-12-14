@@ -15,8 +15,7 @@ hamadryad's cobra-compatible API for the CLI and the lz4 library), no binutils,
 no U-Boot tools, static binaries for Linux, macOS, the BSDs and Windows.
 
 ```
-go install github.com/go-binfmt/fwimg/cmd/fwimg@latest
-go install -tags hamadryad github.com/go-binfmt/fwimg/cmd/fwimg@latest   # + pre-built --help/--usage tables (release binaries have them)
+go install github.com/go-binfmt/fwimg/cmd/fwimg@latest   # with the pre-built --help/--usage tables, as the release binaries (-tags hamadryad_notables leaves them out)
 
 fwimg -O binary -o kernel.img kernel.elf                 # Raspberry Pi kernel.img, QEMU -kernel
 fwimg -O ihex   -o fw.hex fw.elf                         # flash programmer
@@ -487,12 +486,13 @@ rows); at 32 MiB wasm is 4.6x to 13x slower than native. That is an open
 defect on the performance rule, not a gate. The module
 is 7.1 MB (1.9 MB with `gzip -9`), built as the release builds it
 (`-tags hamadryad`, `-s -w`; 7106325 bytes and 1901097 bytes on Go 1.27.4,
-macOS host; the `wasm` job prints the CI figure). Without the tag it is 7082624
-bytes. The `wasm-bench` and `bench` tables above were measured before the
-generated help tables existed, on binaries built without the tag; the
-`startup` and `syscalls` lanes now time the release build (`-tags hamadryad`)
-and the `startup` lane also times an untagged row, which is what
-`go install` builds.
+macOS host; the `wasm` job prints the CI figure). Without the tables it is
+7082624 bytes. The `wasm-bench` and `bench` tables above were measured before
+the generated help tables existed, on binaries built without them; the
+`startup` and `syscalls` lanes now time the release build, and the `startup`
+lane also times a row without the tables (`-tags hamadryad_notables`). Since
+hamadryad v0.17.0 the tables are built in by default, so `go install` builds
+the same program as the release.
 
 What a browser user pays is not that process table: the Worker compiles the
 module once and instantiates it for each conversion. `playground/bench.js` runs
