@@ -2,6 +2,104 @@
 
 Versions are `vMAJOR.MINOR.PATCH`; below v1 a breaking change bumps the MINOR.
 
+## v0.12.0
+
+Released 2026-12-14.
+
+* `go install github.com/go-binfmt/fwimg/cmd/fwimg@latest` builds the same
+  program as the release binaries: the pre-built `--help` and `--usage` tables are
+  compiled in by default (hamadryad v0.17.0). `-tags hamadryad_notables` leaves
+  them out. `-tags hamadryad` is no longer needed for the tables; it only selects
+  the generated-tables test.
+* `cmd/fwimg/zz_hamadryad_prebuilt.go` regenerated with hamadryad v0.17.0. The CI
+  start-up benchmark compares against a `hamadryad_notables` build.
+* Dependencies: hamadryad v0.16.3 to v0.17.0 (go-binfmt/fwimg#57).
+
+## v0.11.2
+
+Released 2026-12-12. Security and dependency release; no API or CLI change
+(go-binfmt/fwimg#52).
+
+* Go 1.27.5 for the module, vulngate and every CI and release build. The release
+  binaries carry the patched standard library (GO-2026-7037, GO-2026-7038,
+  reachable through `Decode`, GO-2026-7039, GO-2026-7049, GO-2026-7051 and
+  GO-2026-7052).
+* hamadryad v0.15.0 to v0.16.3; the generated tables differ only by their input
+  hash.
+* `tools/govulncheck` and `tools/vulngate` updated.
+
+## v0.11.1
+
+Released 2026-12-10. Dependency update, no user-visible change
+(go-binfmt/fwimg#54).
+
+* hamadryad v0.11.0 to v0.15.0; the `cobra` package fwimg uses is unchanged and
+  the generated tables are identical apart from the `InputHash` line.
+* `hamadryad gen` no longer writes a `.genlock` file into the package, so
+  `*.genlock` is dropped from `.gitignore`.
+
+## v0.11.0
+
+Released 2026-12-07. Faster start-up for the release binaries
+(go-binfmt/fwimg#53).
+
+* The command tree's `--help` and `--usage` tables are generated at compile time
+  (`hamadryad gen`, hamadryad v0.11.0). The 15 release artifacts and the wasm
+  build are compiled with `-tags hamadryad`, which embeds them (+33 KiB).
+  `--help` allocations: 512 to 198; `--help` wall time -2.97 % (p=0.004).
+* A build without the tag still works; the README shows the `go install` line
+  with it.
+* CI vets, tests (with `-race`), measures start-up, benchmarks and checks the
+  wasm size on the tagged build, plus an untagged start-up row.
+* README: cobra-only control re-measured (go-binfmt/fwimg#51); dependency
+  updates (go-binfmt/fwimg#37).
+
+## v0.10.0
+
+Released 2026-12-04.
+
+* The CLI is built on `github.com/go-hamadryad/hamadryad/cobra` and `/pflag`
+  v0.7.0 (same cobra API) instead of `spf13/cobra`, `spf13/pflag` and
+  `inconshreveable/mousetrap`, which leave `go.mod` (go-binfmt/fwimg#50).
+  Start-up allocations: `--version` 258 to 155, `--help` 690 to 512.
+* Visible differences: `--help` shows boolean flags with `[=true|false]`; flag
+  error messages follow the pflag v1.1.0 wording. Exit codes are unchanged (59
+  cases compared).
+
+## v0.9.7
+
+Released 2026-12-04. UF2 warning follow-up: option wording and a test of the
+final address (go-binfmt/fwimg#48).
+
+## v0.9.6
+
+Released 2026-12-04.
+
+* `-O uf2` warns when it drops an explicit `--entry` or `--set-start`
+  (go-binfmt/fwimg#47); the docs say UF2 carries no start address
+  (go-binfmt/fwimg#46).
+* CI reads its pinned tools from a `tools/` side module (go-binfmt/fwimg#44).
+
+## v0.9.5
+
+Released 2026-11-29.
+
+* `info` and `verify` are built only when the command line can reach them
+  (go-binfmt/fwimg#43).
+* Studies in CI: the cost of the 1 KiB output write by file system and by way of
+  creating it (`write-ab`, go-binfmt/fwimg#41); the cobra start-up cost split into
+  binary and tree construction (`cli-split`, go-binfmt/fwimg#42).
+
+## v0.9.4
+
+Released 2026-11-29. elfpatch bumped to v0.6.2, timed and traced against v0.6.1
+and v0.9.3 (go-binfmt/fwimg#40).
+
+## v0.9.3
+
+Released 2026-11-29. Start-up gap by import: the ablation rows, inittrace and
+README show that package `init` is not the cause (go-binfmt/fwimg#38).
+
 ## v0.9.2
 
 Playground engine (go-binfmt/fwimg#29); no change to the CLI or the library.
