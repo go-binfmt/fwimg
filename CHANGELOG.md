@@ -44,15 +44,16 @@ Released 2026-12-07. Faster start-up for the release binaries
 (go-binfmt/fwimg#53).
 
 * The command tree's `--help` and `--usage` tables are generated at compile time
-  (`hamadryad gen`, hamadryad v0.11.0). The 15 release artifacts and the wasm
-  build are compiled with `-tags hamadryad`, which embeds them (+33 KiB).
+  (`hamadryad gen`, hamadryad v0.11.0). The 15 release artifacts, both wasm
+  binaries included, are compiled with `-tags hamadryad`, which embeds them
+  (+32 KiB).
   `--help` allocations: 512 to 198; `--help` wall time -2.97 % (p=0.004).
 * A build without the tag still works; the README shows the `go install` line
   with it.
 * CI vets, tests (with `-race`), measures start-up, benchmarks and checks the
   wasm size on the tagged build, plus an untagged start-up row.
-* README: cobra-only control re-measured (go-binfmt/fwimg#51); dependency
-  updates (go-binfmt/fwimg#37).
+* README: cobra-only control re-measured (go-binfmt/fwimg#51).
+* Dependencies: fdt v0.1.0 to v0.1.2 (go-binfmt/fwimg#37).
 
 ## v0.10.0
 
@@ -75,7 +76,8 @@ final address (go-binfmt/fwimg#48).
 
 Released 2026-12-04.
 
-* `-O uf2` warns when it drops an explicit `--entry` or `--set-start`
+* `-O uf2` warns when it drops an explicit `--entry`, `--set-start`,
+  `--change-start`, `--change-addresses` or `--adjust-vma` start address
   (go-binfmt/fwimg#47); the docs say UF2 carries no start address
   (go-binfmt/fwimg#46).
 * CI reads its pinned tools from a `tools/` side module (go-binfmt/fwimg#44).
