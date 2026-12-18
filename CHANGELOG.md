@@ -2,6 +2,16 @@
 
 Versions are `vMAJOR.MINOR.PATCH`; below v1 a breaking change bumps the MINOR.
 
+## v0.12.1
+
+Released 2026-12-18. Dependency update, no API or CLI change
+(go-binfmt/fwimg#61).
+
+* hamadryad v0.17.0 to v0.18.0, whose only change pre-sizes the flag lists
+  (go-hamadryad/hamadryad#56): fewer start-up allocations, same output.
+* `cmd/fwimg/zz_hamadryad_prebuilt.go` regenerated with `hamadryad gen`: the new
+  input hash and the flag plans v0.18.0 records.
+
 ## v0.12.0
 
 Released 2026-12-14.
