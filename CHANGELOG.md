@@ -11,6 +11,8 @@ Released 2026-12-18. Dependency update, no API or CLI change
   (go-hamadryad/hamadryad#56): fewer start-up allocations, same output.
 * `cmd/fwimg/zz_hamadryad_prebuilt.go` regenerated with `hamadryad gen`: the new
   input hash and the flag plans v0.18.0 records.
+* `tools/vulngate`: fleettools v0.233.0 to v0.238.0 (go-binfmt/fwimg#58,
+  go-binfmt/fwimg#59).
 
 ## v0.12.0
 
