@@ -77,7 +77,7 @@ func TestCompress_RoundTripAndReproducible(t *testing.T) {
 	if z, _ := CompressPayload([]byte("x"), CompBzip2); !bytes.Equal(z[:4], []byte{0x42, 0x5a, 0x68, '9'}) {
 		t.Errorf("bzip2 header % x", z[:4])
 	}
-	// zstd is one frame: magic 28 b5 2f fd, the content size recorded, a checksum.
+	// zstd is one frame: it starts with the magic 28 b5 2f fd.
 	if z, _ := CompressPayload([]byte("x"), CompZstd); !bytes.Equal(z[:4], []byte{0x28, 0xb5, 0x2f, 0xfd}) {
 		t.Errorf("zstd header % x", z[:4])
 	}

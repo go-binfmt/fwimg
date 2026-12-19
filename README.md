@@ -11,7 +11,8 @@ binary** (`objcopy -O binary`), a **Motorola S-record** (`objcopy -O srec`), an
 **Intel HEX** file (`objcopy -O ihex`), a legacy **U-Boot uImage**
 (`mkimage`, optionally gzip, bzip2, lz4 or zstd compressed), a **UF2** file (`uf2conv.py`)
 or a **Verilog hex** memory file (`objcopy -O verilog`). Pure Go (plus
-hamadryad's cobra-compatible API for the CLI and the lz4 library), no binutils,
+hamadryad's cobra-compatible API for the CLI, the lz4 library and
+`klauspost/compress/zstd`), no binutils,
 no U-Boot tools, static binaries for Linux, macOS, the BSDs and Windows.
 
 ```
@@ -120,7 +121,11 @@ fwimg -I verilog --verilog-data-width 4 -O ihex -o fw.hex mem.hex
   refused although U-Boot ignores them); `ih_size` and the data CRC cover the compressed bytes, as
   mkimage does. The gzip stream is reproducible (no time, no name, a fixed
   level). Reading a compressed uImage decompresses it, bounded by `--max-size`
-  (a decompression bomb is refused, not expanded). `info`, `verify` and
+  (a decompression bomb is refused, not expanded). A zstd frame whose window
+  exceeds `--max-size` (1 MiB at least) is refused with a message naming the
+  window, even when its content would fit: for example a piped `zstd -3`
+  frame of 5000 bytes (2 MiB window) under `--max-size 5000`, and a
+  `--long=31` frame at any limit. `info`, `verify` and
   `--json` describe the decompressed program; the listing keeps the header as
   stored.
 * **`-O uf2`** writes 256-byte-payload blocks (`uf2conv.py`'s layout). A block
@@ -255,7 +260,7 @@ a sentinel (`errors.Is`) and with nothing allocated for it:
 | an Intel HEX or S-record file with a bad checksum, no end record, records after it, overlapping records or data past 4 GiB | `ErrChecksum`, `ErrSyntax`, `ErrOverlap`, `ErrAddrOverflow`, with the line number |
 | text with records scattered far apart (each piece costs the decoder) | `ErrTooLarge`: data bytes plus 16 bytes per separate piece count against `DecodeOptions.MaxSize` |
 | a uImage with a bad header or data CRC, an `ih_size` past the file, or a multi-file table that does not end inside the payload | `ErrFormat` / `ErrRange` |
-| a gzip, bzip2, lz4 or zstd uImage payload that expands past the limit (a bomb), or is not a valid stream | `ErrTooLarge` (nothing past the limit is allocated) / `ErrSyntax` |
+| a gzip, bzip2, lz4 or zstd uImage payload that expands past the limit (a bomb), or is not a valid stream | `ErrTooLarge` (the decoded size is bounded by the limit and a zstd window by the limit with a 1 MiB floor; the output grows by append, so the peak memory is a small multiple of the limit, about 790 MB at the 256 MiB default, not the limit itself) / `ErrSyntax` |
 | a UF2 file with bad magics, a payload size past 476, a block number or count that disagrees, an unknown flag, or an address that wraps | `ErrFormat` / `ErrSyntax` / `ErrAddrOverflow` |
 | a Verilog hex file with a bad digit, an unterminated comment, a token wider than the word, overlapping data or an address past 2^64 | `ErrSyntax` / `ErrOverlap` / `ErrAddrOverflow` |
 

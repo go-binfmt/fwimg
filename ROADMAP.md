@@ -124,7 +124,7 @@ Fleet state, read 2026-11-25 (`gh repo list go-compressions`, local clones):
 | zstd | `github.com/klauspost/compress/zstd` v1.21.0 (user's decision, no own port) | **shipped** (Unreleased): one frame, one encoder goroutine, `SpeedBestCompression`; reading refuses trailing bytes (U-Boot ignores them, `lib/zstd/zstd.c:36-55`); oracle `mkimage -C zstd` plus `zstd -d` |
 
 Ship gzip and lz4 in v0.7.0 (bzip2 followed once its encoder was published,
-see the table); lzma, lzo and zstd follow as their
+see the table; zstd shipped with klauspost/compress); lzma and lzo follow as their
 encoders land in go-compressions (one implementation, the lowest shared
 library). UF2 (spec-notes §8; family IDs pinned from `uf2families.json`,
 oracle Microsoft's `uf2conv.py`) and Verilog (spec-notes §4, oracle

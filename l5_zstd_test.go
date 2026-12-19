@@ -11,7 +11,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// zstdFrameBytes builds a frame by hand: magic, a frame header descriptor and
+// zstdFrame builds a frame by hand: magic, a frame header descriptor and
 // window descriptor, then the blocks given.
 func zstdFrame(fhd byte, window byte, blocks ...[]byte) []byte {
 	f := []byte{0x28, 0xb5, 0x2f, 0xfd, fhd, window}
@@ -171,8 +171,9 @@ func TestZstd_BombsAndWindowUnderAMemoryLimit(t *testing.T) {
 	}
 	// a ~128 MiB window, content size unknown: refused under a 1 MiB bound
 	win := zstdFrame(0x00, 0xc8, zstdRawBlock(8, true))
-	if _, err := DecompressPayload(win, CompZstd, 1<<20); err == nil {
-		t.Error("a 128 MiB window under a 1 MiB bound was accepted")
+	if _, err := DecompressPayload(win, CompZstd, 1<<20); !errors.Is(err, ErrTooLarge) ||
+		!strings.Contains(err.Error(), "window") || strings.Contains(err.Error(), "expands past") {
+		t.Errorf("a 128 MiB window under a 1 MiB bound must be refused naming the window: %v", err)
 	}
 	// content size 4 GiB declared (FCS 8 bytes), one tiny block
 	fcs := []byte{0x28, 0xb5, 0x2f, 0xfd, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00}
@@ -180,18 +181,52 @@ func TestZstd_BombsAndWindowUnderAMemoryLimit(t *testing.T) {
 	if _, err := DecompressPayload(fcs, CompZstd, 1<<20); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("declared 4 GiB: %v", err)
 	}
-	// a real bomb: 32 MiB of zeros in a frame that says nothing about it
-	zeros := make([]byte, 32<<20)
-	packed, _ := CompressPayload(zeros, CompZstd)
-	if len(packed) > 1<<18 {
-		t.Fatalf("the bomb is %d bytes", len(packed))
-	}
-	if _, err := DecompressPayload(packed, CompZstd, 1<<20); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("zeros bomb: %v", err)
-	}
 	runtime.ReadMemStats(&after)
 	if grew := after.TotalAlloc - before.TotalAlloc; grew > 192<<20 {
 		t.Errorf("refusals allocated %d bytes", grew)
+	}
+}
+
+// A real bomb whose header omits the content size (a streaming writer, 1 MiB
+// window): only the decoder's bound can stop it. The negative control lifts the
+// bound through the test seam and shows the test would notice: the decoder then
+// materialises the whole 32 MiB.
+func TestZstd_BombWithoutContentSize(t *testing.T) {
+	var buf bytes.Buffer
+	w, err := zstd.NewWriter(&buf, zstd.WithEncoderConcurrency(1), zstd.WithWindowSize(1<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(make([]byte, 32<<20)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	packed := buf.Bytes()
+	if len(packed) > 1<<18 {
+		t.Fatalf("the bomb is %d bytes", len(packed))
+	}
+	if _, h, err := zstdFirstFrame(packed); err != nil || h.HasFCS {
+		t.Fatalf("the frame must omit its content size: HasFCS=%v, %v", h.HasFCS, err)
+	}
+	alloc := func() uint64 {
+		var a, b runtime.MemStats
+		runtime.ReadMemStats(&a)
+		_, err := DecompressPayload(packed, CompZstd, 1<<20)
+		runtime.ReadMemStats(&b)
+		if !errors.Is(err, ErrTooLarge) {
+			t.Errorf("bomb without a content size: %v", err)
+		}
+		return b.TotalAlloc - a.TotalAlloc
+	}
+	if bounded := alloc(); bounded > 16<<20 {
+		t.Errorf("the bounded decoder allocated %d bytes", bounded)
+	}
+	zstdTestDecOpts = []zstd.DOption{zstd.WithDecoderMaxMemory(1 << 40)}
+	defer func() { zstdTestDecOpts = nil }()
+	if unbounded := alloc(); unbounded < 32<<20 {
+		t.Errorf("with the bound lifted only %d bytes were allocated: the test cannot see the bound", unbounded)
 	}
 }
 

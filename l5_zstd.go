@@ -105,8 +105,10 @@ func zstdDecompress(payload []byte, limit uint64) ([]byte, error) {
 	// The decoder refuses a frame whose window exceeds its memory bound, even
 	// when the content is a few bytes, so the bound has a floor of the smallest
 	// window an encoder writes by default for a small input (1 MiB). The output
-	// is checked against the exact limit below; the decoder never holds more
-	// than max(limit, 1 MiB) of it.
+	// is checked against the exact limit below. What is bounded is the decoded
+	// size (max(limit, 1 MiB)) and the window; the output grows by append, so old
+	// and new buffers coexist and the peak is a small multiple of the limit
+	// (measured: 790 MB for a 32 KB bomb at the 256 MiB default).
 	mem := max(limit, zstdMinMemory)
 	dec, err := zstd.NewReader(nil, append([]zstd.DOption{
 		zstd.WithDecoderConcurrency(1),
@@ -120,7 +122,9 @@ func zstdDecompress(payload []byte, limit uint64) ([]byte, error) {
 	defer dec.Close()
 	out, err := dec.DecodeAll(frame, nil)
 	switch {
-	case errors.Is(err, zstd.ErrDecoderSizeExceeded), errors.Is(err, zstd.ErrWindowSizeExceeded):
+	case errors.Is(err, zstd.ErrWindowSizeExceeded):
+		return nil, fmt.Errorf("%w: the zstd frame asks for a window larger than %d bytes, which this reader refuses (the window is bounded by --max-size with a 1 MiB floor, and the frame may be refused at any limit)", ErrTooLarge, mem)
+	case errors.Is(err, zstd.ErrDecoderSizeExceeded):
 		return nil, fmt.Errorf("%w: the zstd payload expands past %d bytes", ErrTooLarge, limit)
 	case err != nil:
 		return nil, fmt.Errorf("uimage: %w: zstd: %v", ErrSyntax, err)

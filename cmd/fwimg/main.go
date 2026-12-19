@@ -238,7 +238,7 @@ manifest) and fwimg verify --manifest FILE IMAGE checks an image against one.`,
 	fl.StringArrayVar(&o.fit.add, "fit-add", nil, "fit: add an image, TYPE[@LOAD]:FILE (type fdt, ramdisk, firmware, script, loadable, ...); repeatable")
 	fl.BoolVar(&o.useVaddr, "use-vaddr", false, "place segments by virtual address instead of load address")
 	fl.StringVar(&o.pad, "pad", "", "gap fill byte for the image, decimal or 0x-hex (default 0x00)")
-	fl.StringVar(&o.maxSize, "max-size", "", "largest image in bytes from lowest to highest address (default 256 MiB)")
+	fl.StringVar(&o.maxSize, "max-size", "", "largest image in bytes from lowest to highest address (default 256 MiB); also bounds a zstd frame's window (1 MiB at least)")
 	fl.StringVar(&o.load, "load", "", "load address for srec/ihex/uimage, decimal or 0x-hex (default: image base)")
 	fl.StringVar(&o.entry, "entry", "", "entry address for srec/uimage, decimal or 0x-hex (default: ELF e_entry)")
 	fl.StringVar(&o.name, "name", "", "image name (srec S0 / uimage header)")
