@@ -21,7 +21,7 @@ jobs:
       - name: reference tools (objcopy, srec_cat, mkimage, gcc)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc binutils srecord device-tree-compiler
+          sudo apt-get install -y -qq gcc binutils srecord device-tree-compiler zstd
           objcopy --version
           srec_cat -version
           mkimage -V
@@ -70,7 +70,7 @@ jobs:
       - name: reference tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc binutils srecord device-tree-compiler
+          sudo apt-get install -y -qq gcc binutils srecord device-tree-compiler zstd
       - name: UF2 reference (uf2conv.py, uf2families.json)
         run: |
           d="$RUNNER_TEMP/uf2"
@@ -304,7 +304,7 @@ jobs:
       - uses: ./.github/actions/uboot-tools
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc binutils srecord device-tree-compiler
+          sudo apt-get install -y -qq gcc binutils srecord device-tree-compiler zstd
       # uf2conv.py, the UF2 reference (microsoft/uf2 at a pinned commit).
       - run: |
           mkdir -p "$RUNNER_TEMP/uf2"

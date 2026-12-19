@@ -1,0 +1,140 @@
+package fwimg
+
+import (
+	"bytes"
+	"errors"
+	"runtime"
+	"runtime/debug"
+	"testing"
+)
+
+// zstdFrameBytes builds a frame by hand: magic, a frame header descriptor and
+// window descriptor, then the blocks given.
+func zstdFrame(fhd byte, window byte, blocks ...[]byte) []byte {
+	f := []byte{0x28, 0xb5, 0x2f, 0xfd, fhd, window}
+	for _, b := range blocks {
+		f = append(f, b...)
+	}
+	return f
+}
+
+// A raw last block of n bytes.
+func zstdRawBlock(n int, last bool) []byte {
+	h := uint32(n) << 3
+	if last {
+		h |= 1
+	}
+	return append([]byte{byte(h), byte(h >> 8), byte(h >> 16)}, bytes.Repeat([]byte{'a'}, n)...)
+}
+
+// U-Boot decodes the first frame and ignores the rest (lib/zstd/zstd.c:36-55):
+// an image carrying more is refused here, never silently trimmed.
+func TestZstd_OneFrameOnly(t *testing.T) {
+	raw := payloadFor(3000)
+	a, _ := CompressPayload(raw, CompZstd)
+	if got, err := DecompressPayload(a, CompZstd, 0); err != nil || !bytes.Equal(got, raw) {
+		t.Fatalf("one frame: %v", err)
+	}
+	for name, p := range map[string][]byte{
+		"two frames":    append(append([]byte{}, a...), a...),
+		"junk after":    append(append([]byte{}, a...), 0),
+		"skippable":     append([]byte{0x50, 0x2a, 0x4d, 0x18, 0, 0, 0, 0}, a...),
+		"skippable end": append(append([]byte{}, a...), 0x50, 0x2a, 0x4d, 0x18, 0, 0, 0, 0),
+	} {
+		if _, err := DecompressPayload(p, CompZstd, 0); !errors.Is(err, ErrSyntax) {
+			t.Errorf("%s: %v, want ErrSyntax", name, err)
+		}
+	}
+}
+
+// Every cut of a frame is refused, none panics.
+func TestZstd_TruncationsAndDamage(t *testing.T) {
+	raw := payloadFor(2000)
+	a, _ := CompressPayload(raw, CompZstd)
+	for n := 0; n < len(a); n++ {
+		if _, err := DecompressPayload(a[:n], CompZstd, 0); !errors.Is(err, ErrSyntax) {
+			t.Fatalf("cut at %d of %d: %v", n, len(a), err)
+		}
+	}
+	// the content checksum covers the output: a flipped bit in the last four bytes
+	b := append([]byte{}, a...)
+	b[len(b)-1] ^= 1
+	if _, err := DecompressPayload(b, CompZstd, 0); !errors.Is(err, ErrSyntax) {
+		t.Errorf("bad checksum: %v", err)
+	}
+	// a reserved block type (3)
+	r := zstdFrame(0x00, 0x00, []byte{0x07, 0, 0})
+	if _, err := DecompressPayload(r, CompZstd, 0); !errors.Is(err, ErrSyntax) {
+		t.Errorf("reserved block: %v", err)
+	}
+}
+
+// The frame walk follows the three block types and the optional checksum.
+func TestZstd_FrameWalk(t *testing.T) {
+	// raw block (2 bytes) then RLE last block: type 1, size 5, one byte
+	rle := []byte{5<<3 | 1<<1 | 1, 0, 0, 'x'}
+	f := zstdFrame(0x00, 0x00, zstdRawBlock(2, false), rle)
+	got, err := zstdFirstFrame(f)
+	if err != nil || len(got) != len(f) {
+		t.Fatalf("raw+rle: %d of %d, %v", len(got), len(f), err)
+	}
+	out, err := DecompressPayload(f, CompZstd, 0)
+	if err != nil || string(out) != "aaxxxxx" {
+		t.Errorf("raw+rle decodes to %q, %v", out, err)
+	}
+	// the flag says a checksum follows: its absence is a truncation
+	if _, err := zstdFirstFrame(zstdFrame(0x04, 0x00, zstdRawBlock(1, true))); err == nil {
+		t.Error("a missing checksum was accepted")
+	}
+}
+
+// The bound holds for a small frame that declares a huge window or a huge
+// content size, and for one that does not state its size at all.
+func TestZstd_BombsAndWindowUnderAMemoryLimit(t *testing.T) {
+	old := debug.SetMemoryLimit(256 << 20)
+	defer debug.SetMemoryLimit(old)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	// window descriptor 0xff: the largest window the format allows (~3.75 TB)
+	huge := zstdFrame(0x00, 0xff, zstdRawBlock(8, true))
+	if _, err := DecompressPayload(huge, CompZstd, 1<<20); !errors.Is(err, ErrTooLarge) && !errors.Is(err, ErrSyntax) {
+		t.Errorf("huge window: %v", err)
+	}
+	// a ~128 MiB window, content size unknown: refused under a 1 MiB bound
+	win := zstdFrame(0x00, 0xc8, zstdRawBlock(8, true))
+	if _, err := DecompressPayload(win, CompZstd, 1<<20); err == nil {
+		t.Error("a 128 MiB window under a 1 MiB bound was accepted")
+	}
+	// content size 4 GiB declared (FCS 8 bytes), one tiny block
+	fcs := []byte{0x28, 0xb5, 0x2f, 0xfd, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00}
+	fcs = append(fcs, zstdRawBlock(4, true)...)
+	if _, err := DecompressPayload(fcs, CompZstd, 1<<20); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("declared 4 GiB: %v", err)
+	}
+	// a real bomb: 32 MiB of zeros in a frame that says nothing about it
+	zeros := make([]byte, 32<<20)
+	packed, _ := CompressPayload(zeros, CompZstd)
+	if len(packed) > 1<<18 {
+		t.Fatalf("the bomb is %d bytes", len(packed))
+	}
+	if _, err := DecompressPayload(packed, CompZstd, 1<<20); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("zeros bomb: %v", err)
+	}
+	runtime.ReadMemStats(&after)
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 192<<20 {
+		t.Errorf("refusals allocated %d bytes", grew)
+	}
+}
+
+// A frame written without a recorded content size (a streaming writer) is read
+// under the same bound, by decoding.
+func TestZstd_UnknownContentSize(t *testing.T) {
+	// FHD 0x00: no FCS, not single segment, window descriptor 0x00 (1 KiB)
+	f := zstdFrame(0x00, 0x00, zstdRawBlock(100, true))
+	if out, err := DecompressPayload(f, CompZstd, 100); err != nil || len(out) != 100 {
+		t.Errorf("at the limit: %d, %v", len(out), err)
+	}
+	if _, err := DecompressPayload(f, CompZstd, 99); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("one over: %v", err)
+	}
+}

@@ -8,6 +8,7 @@ require (
 	github.com/go-compressions/bzip2 v0.2.0
 	github.com/go-compressions/lz4 v0.7.0
 	github.com/go-hamadryad/hamadryad v0.18.0
+	github.com/klauspost/compress v1.21.0
 )
 
 require (

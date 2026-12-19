@@ -134,6 +134,7 @@ func wsbCases(inputs []wsbInput) []wcase {
 	}
 	add("uimage gzip", "small.elf", map[string]any{"format": "uimage", "uimageComp": "gzip", "name": "fw"}, "-O", "uimage", "--uimage-comp", "gzip", "--name", "fw")
 	add("uimage bzip2", "kernel.elf", map[string]any{"format": "uimage", "uimageComp": "bzip2"}, "-O", "uimage", "--uimage-comp", "bzip2")
+	add("uimage zstd", "kernel.elf", map[string]any{"format": "uimage", "uimageComp": "zstd"}, "-O", "uimage", "--uimage-comp", "zstd")
 	add("uimage lz4", "kernel.elf", map[string]any{"format": "uimage", "uimageComp": "lz4"}, "-O", "uimage", "--uimage-comp", "lz4")
 	add("uimage arm64 load entry time", "kernel.elf", map[string]any{"format": "uimage", "load": "0x80000", "entry": "0x80000", "time": "1700000000", "name": "linux"},
 		"-O", "uimage", "--load", "0x80000", "--entry", "0x80000", "--time", "1700000000", "--name", "linux")

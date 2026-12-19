@@ -24,9 +24,14 @@ const (
 	CompBzip2 = 2
 	// CompLZ4 is IH_COMP_LZ4: the payload is one standard LZ4 frame.
 	CompLZ4 = 5
+	// CompZstd is IH_COMP_ZSTD (include/image.h:257): the payload is one
+	// Zstandard frame (magic 28 b5 2f fd), written at klauspost/compress's
+	// SpeedBestCompression with one encoder goroutine so the bytes are
+	// reproducible.
+	CompZstd = 6
 )
 
-// CompFromName maps a --uimage-comp name (none, gzip, lz4) to the header code.
+// CompFromName maps a --uimage-comp name (none, gzip, bzip2, lz4, zstd) to the header code.
 func CompFromName(s string) (byte, error) {
 	switch s {
 	case "", "none":
@@ -37,8 +42,10 @@ func CompFromName(s string) (byte, error) {
 		return CompBzip2, nil
 	case "lz4":
 		return CompLZ4, nil
+	case "zstd":
+		return CompZstd, nil
 	}
-	return 0, fmt.Errorf("%w: unknown uimage compression %q (want none, gzip, bzip2, lz4)", ErrFormat, s)
+	return 0, fmt.Errorf("%w: unknown uimage compression %q (want none, gzip, bzip2, lz4, zstd)", ErrFormat, s)
 }
 
 // CompressPayload compresses payload into the container comp names. CompNone
@@ -70,6 +77,8 @@ func CompressPayload(payload []byte, comp byte) ([]byte, error) {
 		return b.Bytes(), nil
 	case CompLZ4:
 		return lz4.CompressFrame(payload), nil
+	case CompZstd:
+		return zstdCompress(payload)
 	}
 	return nil, fmt.Errorf("%w: cannot write a %s compressed uImage payload", ErrFormat, nameOr(uimageComp, comp, "unknown"))
 }
@@ -126,6 +135,8 @@ func DecompressPayload(payload []byte, comp byte, maxOut uint64) ([]byte, error)
 			return nil, fmt.Errorf("uimage: %w: lz4: %v", ErrSyntax, err)
 		}
 		return out, nil
+	case CompZstd:
+		return zstdDecompress(payload, limit)
 	}
 	return nil, fmt.Errorf("uimage: %w: the payload is %s compressed", ErrFormat, nameOr(uimageComp, comp, "unknown"))
 }

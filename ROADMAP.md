@@ -120,8 +120,8 @@ Fleet state, read 2026-11-25 (`gh repo list go-compressions`, local clones):
 | lz4 | `go-compressions/lz4` v0.6.0 | block format and Apple `bv41` frame in its README (clone of 2026-11-16); the standard LZ4 frame writer U-Boot needs is **not confirmed** — added to go-compressions/lz4 first if missing |
 | lzma | `go-compressions/xz` v0.3.1 | decodes `.xz`, LZMA2 and `.lzma`; an LZMA encoder is tested internally (`internal/lzmacore`), a public `.lzma` writer is not confirmed |
 | lzo | `go-compressions/lzo` v0.4.1 | LZO1X and an lzop reader; writer not confirmed |
-| bzip2 | `go-compressions/bzip2` v0.2.0 | **shipped** (Unreleased): `NewWriterLevel` writes the stream at level 9, `compress/bzip2` reads it under the `--max-size` bound; oracle `mkimage -C bzip2` header equality plus `bzip2 -d` round trip |
-| zstd | — | **none** in go-compressions |
+| bzip2 | `go-compressions/bzip2` v0.2.0 | **shipped** (v0.13.0): `NewWriterLevel` writes the stream at level 9, `compress/bzip2` reads it under the `--max-size` bound; oracle `mkimage -C bzip2` header equality plus `bzip2 -d` round trip |
+| zstd | `github.com/klauspost/compress/zstd` v1.21.0 (user's decision, no own port) | **shipped** (Unreleased): one frame, one encoder goroutine, `SpeedBestCompression`; reading refuses trailing bytes (U-Boot ignores them, `lib/zstd/zstd.c:36-55`); oracle `mkimage -C zstd` plus `zstd -d` |
 
 Ship gzip and lz4 in v0.7.0 (bzip2 followed once its encoder was published,
 see the table); lzma, lzo and zstd follow as their

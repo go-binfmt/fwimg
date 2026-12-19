@@ -44,7 +44,7 @@ type op struct {
 // ELF, because the reference has no ELF reader (uf2conv.py).
 func fromFlat(o op) bool { return strings.HasPrefix(o.name, "-O uf2") }
 
-type tools struct{ objcopy, mkimage, fwimg, uf2conv, dumpimage, bzip2 string }
+type tools struct{ objcopy, mkimage, fwimg, uf2conv, dumpimage, bzip2, zstd string }
 
 // fitWrite is the FIT row of v0.9.0: mkimage -f compiles an ITS that includes
 // the flat payload (flat+".its", written per fixture) and fwimg builds the same
@@ -122,6 +122,17 @@ func l5Ops(t tools) []op {
 				return []string{"-O", "uimage", "--uimage-comp", "bzip2", "--uimage-arch", "arm", "--load", "0x80000", "--entry", "0x80000", "--name", "fw", "-o", out, elf}
 			}})
 	}
+	if t.zstd != "" {
+		// zstd -T1 -11 approximates klauspost SpeedBestCompression; the level
+		// match is unverified. Compression only, the mkimage wrap is not counted.
+		rows = append(rows, op{name: "-O uimage --uimage-comp zstd (zstd -T1 -11 flat file: compression only, the mkimage wrap is not counted)",
+			ref: func(t tools, _, flat, _ string) []string {
+				return []string{t.zstd, "-T1", "-q", "-11", "-k", "-f", flat}
+			},
+			ours: func(elf, out string) []string {
+				return []string{"-O", "uimage", "--uimage-comp", "zstd", "--uimage-arch", "arm", "--load", "0x80000", "--entry", "0x80000", "--name", "fw", "-o", out, elf}
+			}})
+	}
 	if t.uf2conv != "" {
 		rows = append(rows, op{name: "-O uf2 (uf2conv.py: flat file in)",
 			ref: func(t tools, _, flat, out string) []string {
@@ -187,6 +198,7 @@ func run(args []string, w io.Writer, mk func(dir string) ([]fixture, error)) err
 	fs.StringVar(&t.uf2conv, "uf2conv", "", "path of uf2conv.py (microsoft/uf2); empty skips the UF2 row")
 	fs.StringVar(&t.dumpimage, "dumpimage", "", "dumpimage binary; empty skips the FIT rows (write against mkimage -f, read against mkimage -l and dumpimage -l)")
 	fs.StringVar(&t.bzip2, "bzip2", "", "bzip2 binary; empty skips the bzip2 uImage row")
+	fs.StringVar(&t.zstd, "zstd", "", "zstd binary; empty skips the zstd uImage row")
 	rounds := fs.Int("rounds", 40, "interleaved rounds per operation and file")
 	hello := fs.String("hello", "", "empty Go program (internal/floor/hello), built like fwimg: with -cobra, adds the floor table")
 	cobra := fs.String("cobra", "", "cobra root that does nothing (internal/floor/cobraonly), built like fwimg")

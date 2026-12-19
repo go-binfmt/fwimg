@@ -42,7 +42,7 @@ func TestDifferential_CompressedUImageAgainstMkimage(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		comp byte
-	}{{"gzip", CompGzip}, {"bzip2", CompBzip2}, {"lz4", CompLZ4}} {
+	}{{"gzip", CompGzip}, {"bzip2", CompBzip2}, {"lz4", CompLZ4}, {"zstd", CompZstd}} {
 		for _, n := range []int{1, 100, 70000} {
 			raw := payloadFor(n)
 			packed, err := CompressPayload(raw, tc.comp)
@@ -97,6 +97,37 @@ func TestDifferential_Bzip2PayloadAgainstBzip2(t *testing.T) {
 		pp := writeTemp(t, dir, "payload.bz2", packed)
 		if got := output(t, "bzip2", "-dc", pp); got != string(raw) {
 			t.Errorf("%d bytes: bzip2 -d gives %d bytes, first difference at %d", n, len(got), firstDiff([]byte(got), raw))
+		}
+	}
+}
+
+// What we compress with zstd is one frame the reference zstd reads back to the
+// input (zstd -d), with no trailing data (zstd -d would decode a second frame,
+// where U-Boot stops at the first: lib/zstd/zstd.c:36-55), and the payload starts
+// with the 28 b5 magic U-Boot's IH_COMP_ZSTD expects (boot/image.c:216).
+func TestDifferential_ZstdPayloadAgainstZstd(t *testing.T) {
+	need(t, "zstd")
+	dir := t.TempDir()
+	for _, n := range []int{0, 1, 100, 70000, 1 << 20} {
+		raw := payloadFor(n)
+		packed, err := CompressPayload(raw, CompZstd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(packed, []byte{0x28, 0xb5, 0x2f, 0xfd}) {
+			t.Fatalf("%d: no zstd magic: % x", n, packed[:min(4, len(packed))])
+		}
+		pp := writeTemp(t, dir, "payload.zst", packed)
+		if got := output(t, "zstd", "-dc", "--", pp); got != string(raw) {
+			t.Errorf("%d bytes: zstd -d gives %d bytes, first difference at %d", n, len(got), firstDiff([]byte(got), raw))
+		}
+		// and the reference's own frame is read back by us (zstd -19 -T1, one frame)
+		rp := writeTemp(t, dir, "raw.bin", raw)
+		ref := filepath.Join(dir, "ref.zst")
+		run(t, "zstd", "-19", "-T1", "-q", "-f", "-o", ref, "--", rp)
+		back, err := DecompressPayload(readFile(t, ref), CompZstd, 0)
+		if err != nil || !bytes.Equal(back, raw) {
+			t.Errorf("%d bytes: reading zstd -19's frame: %v", n, err)
 		}
 	}
 }

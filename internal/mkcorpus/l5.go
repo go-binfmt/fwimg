@@ -101,6 +101,9 @@ func uimageCompSeeds() map[string][]byte {
 	badGzip := must(fwimg.UImage([]byte("not gzip"), fwimg.UImageOptions{Comp: fwimg.CompGzip}))
 	badLZ4 := must(fwimg.UImage([]byte("not lz4 at all"), fwimg.UImageOptions{Comp: fwimg.CompLZ4}))
 	badBzip2 := must(fwimg.UImage([]byte("not bzip2"), fwimg.UImageOptions{Comp: fwimg.CompBzip2}))
+	badZstd := must(fwimg.UImage([]byte("not zstd"), fwimg.UImageOptions{Comp: fwimg.CompZstd}))
+	frame := must(fwimg.CompressPayload(text, fwimg.CompZstd))
+	two := must(fwimg.UImage(append(append([]byte{}, frame...), frame...), fwimg.UImageOptions{Load: 0x8000, Entry: 0x8000, Name: "c", Comp: fwimg.CompZstd, Time: 1700000000}))
 	unknown := must(fwimg.UImage([]byte("zz"), fwimg.UImageOptions{Comp: 99}))
 	zeros := make([]byte, 1<<20)
 	return map[string][]byte{
@@ -110,6 +113,11 @@ func uimageCompSeeds() map[string][]byte {
 		"valid-bzip2-empty":   img(nil, fwimg.CompBzip2),
 		"bad-bzip2":           badBzip2,
 		"bomb-bzip2":          img(zeros, fwimg.CompBzip2),
+		"valid-zstd":          img(text, fwimg.CompZstd),
+		"valid-zstd-empty":    img(nil, fwimg.CompZstd),
+		"bad-zstd":            badZstd,
+		"bomb-zstd":           img(zeros, fwimg.CompZstd),
+		"two-frames-zstd":     two,
 		"valid-gzip-empty":    img(nil, fwimg.CompGzip),
 		"valid-none":          img(text, fwimg.CompNone),
 		"bad-gzip":            badGzip,
