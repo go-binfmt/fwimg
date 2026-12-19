@@ -5,6 +5,7 @@ import (
 	"errors"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"testing"
 )
 
@@ -85,6 +86,33 @@ func TestZstd_FrameWalk(t *testing.T) {
 	// the flag says a checksum follows: its absence is a truncation
 	if _, err := zstdFirstFrame(zstdFrame(0x04, 0x00, zstdRawBlock(1, true))); err == nil {
 		t.Error("a missing checksum was accepted")
+	}
+}
+
+// Each refusal of the walk names its own cause: the message is what tells a
+// guard from the one behind it.
+func TestZstd_WalkRefusalsAreNamed(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		in   []byte
+		want string
+	}{
+		{"bad magic", []byte("not a zstd frame at all"), "magic"},
+		{"skippable first", append([]byte{0x50, 0x2a, 0x4d, 0x18, 0, 0, 0, 0}, zstdFrame(0, 0, zstdRawBlock(1, true))...), "skippable"},
+		{"dictionary", zstdFrame(0x01, 0x00, []byte{7}, zstdRawBlock(1, true)), "dictionary 7"},
+		{"no block header", zstdFrame(0, 0), "truncated block header"},
+		{"short block header", zstdFrame(0, 0, []byte{1, 0}), "truncated block header"},
+		{"short block", zstdFrame(0, 0, zstdRawBlock(5, true)[:5]), "truncated block"},
+		{"reserved block", zstdFrame(0, 0, []byte{3<<1 | 1, 0, 0}), "reserved block type"},
+	} {
+		_, err := zstdFirstFrame(c.in)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want it to name %q", c.name, err, c.want)
+		}
+	}
+	// "truncated block" must not be the answer for a missing header
+	if _, err := zstdFirstFrame(zstdFrame(0, 0, []byte{1, 0})); err != nil && err.Error() == "truncated block" {
+		t.Error("a short block header was reported as a short block")
 	}
 }
 

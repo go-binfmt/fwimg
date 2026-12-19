@@ -23,7 +23,9 @@ func zstdCompress(payload []byte) ([]byte, error) {
 		zstd.WithEncoderCRC(true),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("uimage: zstd: %w", err)
+		// The options are constants the library accepts: an error here is a
+		// bug in this file, not a condition of the input.
+		panic("uimage: zstd encoder options: " + err.Error())
 	}
 	defer enc.Close()
 	return enc.EncodeAll(payload, nil), nil
