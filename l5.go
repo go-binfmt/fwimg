@@ -77,8 +77,8 @@ func CompressPayload(payload []byte, comp byte) ([]byte, error) {
 // DecompressPayload is the inverse of CompressPayload for a payload of at most
 // maxOut decompressed bytes (zero means DefaultMaxSize; the bound is capped at
 // the largest int). A payload that expands past it is refused with ErrTooLarge,
-// before it is held in memory for gzip (the reader stops one byte past the
-// bound) and before the buffer is made for LZ4 (lz4.DecompressFrameLimit). A
+// before it is held in memory for gzip and bzip2 (the reader stops one byte
+// past the bound) and before the buffer is made for LZ4 (lz4.DecompressFrameLimit). A
 // stream that is not the container, or is cut or damaged, is ErrSyntax. A comp
 // this package cannot read is ErrFormat.
 func DecompressPayload(payload []byte, comp byte, maxOut uint64) ([]byte, error) {
