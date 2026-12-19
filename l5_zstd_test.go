@@ -7,6 +7,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 // zstdFrameBytes builds a frame by hand: magic, a frame header descriptor and
@@ -118,6 +120,24 @@ func TestZstd_WalkRefusalsAreNamed(t *testing.T) {
 	// "truncated block" must not be the answer for a missing header
 	if _, _, err := zstdFirstFrame(zstdFrame(0, 0, []byte{1, 0})); err != nil && err.Error() == "truncated block" {
 		t.Error("a short block header was reported as a short block")
+	}
+}
+
+// A library that refuses to build its encoder or decoder is an error, not a
+// panic, and not a silent empty result.
+func TestZstd_ConstructionErrorsAreReturned(t *testing.T) {
+	defer func() { zstdTestEncOpts, zstdTestDecOpts = nil, nil }()
+	f, err := CompressPayload([]byte("hello"), CompZstd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zstdTestEncOpts = []zstd.EOption{zstd.WithWindowSize(1)}
+	if out, err := CompressPayload([]byte("hello"), CompZstd); err == nil || out != nil {
+		t.Errorf("encoder refused to build: %v, %d bytes", err, len(out))
+	}
+	zstdTestDecOpts = []zstd.DOption{zstd.WithDecoderMaxWindow(1)}
+	if out, err := DecompressPayload(f, CompZstd, 0); err == nil || out != nil {
+		t.Errorf("decoder refused to build: %v, %d bytes", err, len(out))
 	}
 }
 

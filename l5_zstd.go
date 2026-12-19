@@ -10,6 +10,13 @@ import (
 // zstdMinMemory is the floor of the decoder's memory and window bound.
 const zstdMinMemory = 1 << 20
 
+// Seams for tests: options appended after ours, so a test can make the
+// library refuse construction and reach the error return. Empty in production.
+var (
+	zstdTestEncOpts []zstd.EOption
+	zstdTestDecOpts []zstd.DOption
+)
+
 // zstdCompress writes payload as ONE Zstandard frame. The encoder runs on one
 // goroutine at an explicit level, so the bytes are reproducible. EncodeAll
 // records the content size in the frame header; U-Boot does not need it
@@ -17,15 +24,13 @@ const zstdMinMemory = 1 << 20
 // decodes into a buffer of ih_size's unc_len), but DecompressPayload uses it to
 // refuse a bomb before decoding.
 func zstdCompress(payload []byte) ([]byte, error) {
-	enc, err := zstd.NewWriter(nil,
+	enc, err := zstd.NewWriter(nil, append([]zstd.EOption{
 		zstd.WithEncoderConcurrency(1),
 		zstd.WithEncoderLevel(zstd.SpeedBestCompression),
 		zstd.WithEncoderCRC(true),
-	)
+	}, zstdTestEncOpts...)...)
 	if err != nil {
-		// The options are constants the library accepts: an error here is a
-		// bug in this file, not a condition of the input.
-		panic("uimage: zstd encoder options: " + err.Error())
+		return nil, fmt.Errorf("uimage: zstd: %w", err)
 	}
 	defer enc.Close()
 	return enc.EncodeAll(payload, nil), nil
@@ -103,14 +108,14 @@ func zstdDecompress(payload []byte, limit uint64) ([]byte, error) {
 	// is checked against the exact limit below; the decoder never holds more
 	// than max(limit, 1 MiB) of it.
 	mem := max(limit, zstdMinMemory)
-	dec, err := zstd.NewReader(nil,
+	dec, err := zstd.NewReader(nil, append([]zstd.DOption{
 		zstd.WithDecoderConcurrency(1),
 		zstd.WithDecoderLowmem(true),
 		zstd.WithDecoderMaxMemory(mem),
 		zstd.WithDecoderMaxWindow(mem),
-	)
+	}, zstdTestDecOpts...)...)
 	if err != nil {
-		panic("uimage: zstd decoder options: " + err.Error())
+		return nil, fmt.Errorf("uimage: zstd: %w", err)
 	}
 	defer dec.Close()
 	out, err := dec.DecodeAll(frame, nil)
