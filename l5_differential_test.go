@@ -2,6 +2,8 @@ package fwimg
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,7 +44,7 @@ func TestDifferential_CompressedUImageAgainstMkimage(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		comp byte
-	}{{"gzip", CompGzip}, {"bzip2", CompBzip2}, {"lz4", CompLZ4}, {"zstd", CompZstd}} {
+	}{{"gzip", CompGzip}, {"bzip2", CompBzip2}, {"lzma", CompLZMA}, {"lzo", CompLZO}, {"lz4", CompLZ4}, {"zstd", CompZstd}} {
 		for _, n := range []int{1, 100, 70000} {
 			raw := payloadFor(n)
 			packed, err := CompressPayload(raw, tc.comp)
@@ -129,6 +131,77 @@ func TestDifferential_ZstdPayloadAgainstZstd(t *testing.T) {
 		if err != nil || !bytes.Equal(back, raw) {
 			t.Errorf("%d bytes: reading zstd -19's frame: %v", n, err)
 		}
+	}
+}
+
+// What we compress with lzma is the stream `xz --format=lzma` writes: the same
+// bytes at the dictionary we chose (the encoder is a port of liblzma's, one
+// thread), which xz reads back to the input, starting 5d 00 for U-Boot's
+// IH_COMP_LZMA (boot/image.c:213). And the stream xz writes at its own default
+// (preset 6, an 8 MiB dictionary) is read back by us.
+func TestDifferential_LZMAPayloadAgainstXZ(t *testing.T) {
+	need(t, "xz")
+	dir := t.TempDir()
+	for _, n := range []int{0, 1, 100, 4097, 70000, 1 << 20} {
+		raw := payloadFor(n)
+		packed, err := CompressPayload(raw, CompLZMA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(packed, []byte{0x5d, 0x00}) {
+			t.Fatalf("%d: no 5d 00 magic: % x", n, packed[:min(2, len(packed))])
+		}
+		pp := writeTemp(t, dir, "payload.lzma", packed)
+		if got := output(t, "xz", "--format=lzma", "-dc", "--", pp); got != string(raw) {
+			t.Errorf("%d bytes: xz -d gives %d bytes, first difference at %d", n, len(got), firstDiff([]byte(got), raw))
+		}
+		rp := writeTemp(t, dir, "raw.bin", raw)
+		want := []byte(output(t, "xz", "--format=lzma", fmt.Sprintf("--lzma1=preset=6,dict=%d", lzmaDict(n)), "-c", "--", rp))
+		if !bytes.Equal(packed, want) {
+			t.Errorf("%d bytes: ours %d bytes, xz %d; first difference at %d", n, len(packed), len(want), firstDiff(packed, want))
+		}
+		ref := []byte(output(t, "xz", "--format=lzma", "-6", "-T1", "-c", "--", rp))
+		back, err := DecompressPayload(ref, CompLZMA, 0)
+		if err != nil || !bytes.Equal(back, raw) {
+			t.Errorf("%d bytes: reading xz's own stream: %v", n, err)
+		}
+	}
+}
+
+// What we compress with lzo is an lzop file `lzop -d` and `lzop -t` accept, and
+// it starts with the lzop magic U-Boot's IH_COMP_LZO matches (boot/image.c:214).
+// The file lzop itself writes carries a checksum of the compressed data
+// (flag 0x2) next to the one of the plain data, which U-Boot's parser does not
+// expect (one checksum word per block, lzo1x_decompress.c:78-139): it is
+// refused here, and the file written with lzop's flags for no compressed-data
+// checksum is read.
+func TestDifferential_LZOPayloadAgainstLzop(t *testing.T) {
+	need(t, "lzop")
+	dir := t.TempDir()
+	for _, n := range []int{0, 1, 100, 70000, 1 << 20} {
+		raw := payloadFor(n)
+		packed, err := CompressPayload(raw, CompLZO)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pp := writeTemp(t, dir, "payload.lzo", packed)
+		run(t, "lzop", "-t", "--", pp)
+		if got := output(t, "lzop", "-dc", "--", pp); got != string(raw) {
+			t.Errorf("%d bytes: lzop -d gives %d bytes, first difference at %d", n, len(got), firstDiff([]byte(got), raw))
+		}
+		rp := writeTemp(t, dir, "raw.bin", raw)
+		theirs := []byte(output(t, "lzop", "-c", "--", rp))
+		flags := binary.BigEndian.Uint32(theirs[9+7+1:])
+		back, err := DecompressPayload(theirs, CompLZO, 0)
+		switch {
+		case flags&(lzoFAdler32C|lzoFCRC32C) != 0:
+			if !errors.Is(err, ErrSyntax) {
+				t.Errorf("%d bytes: lzop's file has flags %#x (a compressed-data checksum) and was not refused: %v", n, flags, err)
+			}
+		case err != nil || !bytes.Equal(back, raw):
+			t.Errorf("%d bytes: reading lzop's file (flags %#x): %v", n, flags, err)
+		}
+		t.Logf("%d bytes: lzop writes flags %#x", n, flags)
 	}
 }
 

@@ -22,7 +22,7 @@ func rawAt(t *testing.T, b []byte, addr uint64) *Image {
 }
 
 func TestCompFromName(t *testing.T) {
-	for in, want := range map[string]byte{"": CompNone, "none": CompNone, "gzip": CompGzip, "bzip2": CompBzip2, "lz4": CompLZ4, "zstd": CompZstd} {
+	for in, want := range map[string]byte{"": CompNone, "none": CompNone, "gzip": CompGzip, "bzip2": CompBzip2, "lzma": CompLZMA, "lzo": CompLZO, "lz4": CompLZ4, "zstd": CompZstd} {
 		if got, err := CompFromName(in); err != nil || got != want {
 			t.Errorf("%q: %d %v", in, got, err)
 		}
@@ -30,10 +30,13 @@ func TestCompFromName(t *testing.T) {
 	if CompZstd != 6 {
 		t.Errorf("zstd is ih_comp 6 in U-Boot (image.h IH_COMP_ZSTD), not %d", CompZstd)
 	}
-	for _, in := range []string{"GZIP", "BZIP2", "bz2", "ZSTD", "zst", "lzma", "5"} {
+	for _, in := range []string{"GZIP", "BZIP2", "bz2", "ZSTD", "zst", "LZMA", "LZO", "lzop", "xz", "5"} {
 		if _, err := CompFromName(in); err == nil {
 			t.Errorf("%q accepted", in)
 		}
+	}
+	if CompLZMA != 3 || CompLZO != 4 {
+		t.Errorf("lzma and lzo are ih_comp 3 and 4 in U-Boot (image.h IH_COMP_LZMA, IH_COMP_LZO), not %d and %d", CompLZMA, CompLZO)
 	}
 	if CompBzip2 != 2 {
 		t.Errorf("bzip2 is ih_comp 2 in U-Boot (image.h IH_COMP_BZIP2), not %d", CompBzip2)
@@ -44,7 +47,7 @@ func TestCompFromName(t *testing.T) {
 }
 
 func TestCompress_RoundTripAndReproducible(t *testing.T) {
-	for _, comp := range []byte{CompGzip, CompBzip2, CompLZ4, CompZstd} {
+	for _, comp := range []byte{CompGzip, CompBzip2, CompLZMA, CompLZO, CompLZ4, CompZstd} {
 		for _, n := range []int{0, 1, 1000, 1 << 18} {
 			raw := payloadFor(n)
 			a, err := CompressPayload(raw, comp)
@@ -81,14 +84,22 @@ func TestCompress_RoundTripAndReproducible(t *testing.T) {
 	if z, _ := CompressPayload([]byte("x"), CompZstd); !bytes.Equal(z[:4], []byte{0x28, 0xb5, 0x2f, 0xfd}) {
 		t.Errorf("zstd header % x", z[:4])
 	}
+	// lzma starts 5d 00 (lc3 lp0 pb2, a power-of-two dictionary), lzo with its
+	// 9-byte lzop magic: the two byte pairs U-Boot's image_decomp_type matches.
+	if z, _ := CompressPayload([]byte("x"), CompLZMA); !bytes.Equal(z[:2], []byte{0x5d, 0x00}) {
+		t.Errorf("lzma header % x", z[:2])
+	}
+	if z, _ := CompressPayload([]byte("x"), CompLZO); !bytes.HasPrefix(z, []byte{0x89, 'L', 'Z', 'O', 0, 0x0d, 0x0a, 0x1a, 0x0a}) {
+		t.Errorf("lzo header % x", z[:9])
+	}
 	if _, err := CompressPayload([]byte("x"), 99); !errors.Is(err, ErrFormat) {
 		t.Errorf("unknown compression: %v", err)
 	}
 	if _, err := DecompressPayload([]byte("x"), 99, 0); !errors.Is(err, ErrFormat) {
 		t.Errorf("unknown decompression: %v", err)
 	}
-	for _, comp := range []byte{CompGzip, CompBzip2, CompLZ4, CompZstd} {
-		if _, err := DecompressPayload([]byte("not compressed"), comp, 0); !errors.Is(err, ErrSyntax) {
+	for _, comp := range []byte{CompGzip, CompBzip2, CompLZMA, CompLZO, CompLZ4, CompZstd} {
+		if _, err := DecompressPayload([]byte("\xffnot compressed"), comp, 0); !errors.Is(err, ErrSyntax) {
 			t.Errorf("comp %d on garbage: %v", comp, err)
 		}
 	}
@@ -100,7 +111,7 @@ func TestDecompress_BombsAreRefusedUnderAMemoryLimit(t *testing.T) {
 	old := debug.SetMemoryLimit(256 << 20)
 	defer debug.SetMemoryLimit(old)
 	zeros := make([]byte, 32<<20)
-	for _, comp := range []byte{CompGzip, CompBzip2, CompLZ4, CompZstd} {
+	for _, comp := range []byte{CompGzip, CompBzip2, CompLZMA, CompLZO, CompLZ4, CompZstd} {
 		packed, err := CompressPayload(zeros, comp)
 		if err != nil {
 			t.Fatal(err)
@@ -137,7 +148,7 @@ func TestDecompress_BombsAreRefusedUnderAMemoryLimit(t *testing.T) {
 
 func TestUImageImage_Compressed(t *testing.T) {
 	raw := payloadFor(5000)
-	for _, comp := range []byte{CompGzip, CompBzip2, CompLZ4, CompZstd} {
+	for _, comp := range []byte{CompGzip, CompBzip2, CompLZMA, CompLZO, CompLZ4, CompZstd} {
 		packed, _ := CompressPayload(raw, comp)
 		img := mustUImage(t, packed, UImageOptions{Load: 0x8000, Entry: 0x8040, Comp: comp, Name: "z"})
 		im, err := UImageImage(img)

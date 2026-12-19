@@ -22,6 +22,14 @@ const (
 	// CompBzip2 is IH_COMP_BZIP2: the payload is one bzip2 stream ("BZh" magic
 	// 42 5a 68), written at level 9 like bzip2(1)'s default.
 	CompBzip2 = 2
+	// CompLZMA is IH_COMP_LZMA (include/image.h:254): the payload is one
+	// LZMA_Alone stream (13-byte header, magic 5d 00 as the writer emits it),
+	// what `xz --format=lzma` writes.
+	CompLZMA = 3
+	// CompLZO is IH_COMP_LZO (include/image.h:255): the payload is one lzop file
+	// (magic 89 4c 5a 4f), with one adler32 per block of plain data, the only
+	// checksum layout U-Boot's parser skips correctly.
+	CompLZO = 4
 	// CompLZ4 is IH_COMP_LZ4: the payload is one standard LZ4 frame.
 	CompLZ4 = 5
 	// CompZstd is IH_COMP_ZSTD (include/image.h:257): the payload is one
@@ -40,12 +48,16 @@ func CompFromName(s string) (byte, error) {
 		return CompGzip, nil
 	case "bzip2":
 		return CompBzip2, nil
+	case "lzma":
+		return CompLZMA, nil
+	case "lzo":
+		return CompLZO, nil
 	case "lz4":
 		return CompLZ4, nil
 	case "zstd":
 		return CompZstd, nil
 	}
-	return 0, fmt.Errorf("%w: unknown uimage compression %q (want none, gzip, bzip2, lz4, zstd)", ErrFormat, s)
+	return 0, fmt.Errorf("%w: unknown uimage compression %q (want none, gzip, bzip2, lzma, lzo, lz4, zstd)", ErrFormat, s)
 }
 
 // CompressPayload compresses payload into the container comp names. CompNone
@@ -75,6 +87,10 @@ func CompressPayload(payload []byte, comp byte) ([]byte, error) {
 		_, _ = zw.Write(payload)
 		_ = zw.Close()
 		return b.Bytes(), nil
+	case CompLZMA:
+		return lzmaCompress(payload)
+	case CompLZO:
+		return lzoCompress(payload)
 	case CompLZ4:
 		return lz4.CompressFrame(payload), nil
 	case CompZstd:
@@ -128,6 +144,10 @@ func DecompressPayload(payload []byte, comp byte, maxOut uint64) ([]byte, error)
 			return nil, fmt.Errorf("%w: the bzip2 payload expands past %d bytes", ErrTooLarge, limit)
 		}
 		return out, nil
+	case CompLZMA:
+		return lzmaDecompress(payload, limit)
+	case CompLZO:
+		return lzoDecompress(payload, limit)
 	case CompLZ4:
 		out, err := lz4.DecompressFrameLimit(payload, int(limit))
 		switch {
