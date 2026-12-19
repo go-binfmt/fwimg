@@ -2,12 +2,14 @@ package fwimg
 
 import (
 	"bytes"
+	"compress/bzip2"
 	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 
+	cbzip2 "github.com/go-compressions/bzip2"
 	"github.com/go-compressions/lz4"
 )
 
@@ -17,6 +19,9 @@ import (
 // IH_COMP_LZ4 = 5), not a raw block. mkimage never compresses, so the payload is
 // compressed here and the header only records which container it is.
 const (
+	// CompBzip2 is IH_COMP_BZIP2: the payload is one bzip2 stream ("BZh" magic
+	// 42 5a 68), written at level 9 like bzip2(1)'s default.
+	CompBzip2 = 2
 	// CompLZ4 is IH_COMP_LZ4: the payload is one standard LZ4 frame.
 	CompLZ4 = 5
 )
@@ -28,10 +33,12 @@ func CompFromName(s string) (byte, error) {
 		return CompNone, nil
 	case "gzip":
 		return CompGzip, nil
+	case "bzip2":
+		return CompBzip2, nil
 	case "lz4":
 		return CompLZ4, nil
 	}
-	return 0, fmt.Errorf("%w: unknown uimage compression %q (want none, gzip, lz4)", ErrFormat, s)
+	return 0, fmt.Errorf("%w: unknown uimage compression %q (want none, gzip, bzip2, lz4)", ErrFormat, s)
 }
 
 // CompressPayload compresses payload into the container comp names. CompNone
@@ -50,6 +57,14 @@ func CompressPayload(payload []byte, comp byte) ([]byte, error) {
 		// rather than guarded by a branch no input reaches.
 		zw, _ := gzip.NewWriterLevel(&b, gzip.BestCompression)
 		// A zero Header is what makes it reproducible: ModTime zero writes MTIME 0.
+		_, _ = zw.Write(payload)
+		_ = zw.Close()
+		return b.Bytes(), nil
+	case CompBzip2:
+		var b bytes.Buffer
+		// Level 9 is valid and a bytes.Buffer never fails to write: as for gzip,
+		// no error can come out of these.
+		zw, _ := cbzip2.NewWriterLevel(&b, 9)
 		_, _ = zw.Write(payload)
 		_ = zw.Close()
 		return b.Bytes(), nil
@@ -89,6 +104,17 @@ func DecompressPayload(payload []byte, comp byte, maxOut uint64) ([]byte, error)
 		}
 		if uint64(len(out)) > limit {
 			return nil, fmt.Errorf("%w: the gzip payload expands past %d bytes", ErrTooLarge, limit)
+		}
+		return out, nil
+	case CompBzip2:
+		// compress/bzip2 has no output limit of its own: the reader stops one
+		// byte past the bound, as for gzip.
+		out, err := io.ReadAll(io.LimitReader(bzip2.NewReader(bytes.NewReader(payload)), int64(limit)+1))
+		if err != nil {
+			return nil, fmt.Errorf("uimage: %w: bzip2: %v", ErrSyntax, err)
+		}
+		if uint64(len(out)) > limit {
+			return nil, fmt.Errorf("%w: the bzip2 payload expands past %d bytes", ErrTooLarge, limit)
 		}
 		return out, nil
 	case CompLZ4:

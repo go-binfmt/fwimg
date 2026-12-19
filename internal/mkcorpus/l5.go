@@ -100,11 +100,16 @@ func uimageCompSeeds() map[string][]byte {
 	text := bytes.Repeat([]byte("firmware "), 50)
 	badGzip := must(fwimg.UImage([]byte("not gzip"), fwimg.UImageOptions{Comp: fwimg.CompGzip}))
 	badLZ4 := must(fwimg.UImage([]byte("not lz4 at all"), fwimg.UImageOptions{Comp: fwimg.CompLZ4}))
+	badBzip2 := must(fwimg.UImage([]byte("not bzip2"), fwimg.UImageOptions{Comp: fwimg.CompBzip2}))
 	unknown := must(fwimg.UImage([]byte("zz"), fwimg.UImageOptions{Comp: 99}))
 	zeros := make([]byte, 1<<20)
 	return map[string][]byte{
 		"valid-gzip":          img(text, fwimg.CompGzip),
 		"valid-lz4":           img(text, fwimg.CompLZ4),
+		"valid-bzip2":         img(text, fwimg.CompBzip2),
+		"valid-bzip2-empty":   img(nil, fwimg.CompBzip2),
+		"bad-bzip2":           badBzip2,
+		"bomb-bzip2":          img(zeros, fwimg.CompBzip2),
 		"valid-gzip-empty":    img(nil, fwimg.CompGzip),
 		"valid-none":          img(text, fwimg.CompNone),
 		"bad-gzip":            badGzip,

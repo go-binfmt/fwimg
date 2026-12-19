@@ -42,7 +42,7 @@ func TestDifferential_CompressedUImageAgainstMkimage(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		comp byte
-	}{{"gzip", CompGzip}, {"lz4", CompLZ4}} {
+	}{{"gzip", CompGzip}, {"bzip2", CompBzip2}, {"lz4", CompLZ4}} {
 		for _, n := range []int{1, 100, 70000} {
 			raw := payloadFor(n)
 			packed, err := CompressPayload(raw, tc.comp)
@@ -75,6 +75,28 @@ func TestDifferential_CompressedUImageAgainstMkimage(t *testing.T) {
 			if got, want := h.Listing([][]byte{packed}), output(t, "mkimage", "-l", ref); got != want {
 				t.Errorf("%s/%d: our listing:\n%s\nmkimage -l:\n%s", tc.name, n, got, want)
 			}
+		}
+	}
+}
+
+// What we compress with bzip2 is a stream the reference bzip2 reads back to the
+// input (bzip2 -d), and the payload starts with the "BZh" magic that U-Boot's
+// IH_COMP_BZIP2 expects.
+func TestDifferential_Bzip2PayloadAgainstBzip2(t *testing.T) {
+	need(t, "bzip2")
+	dir := t.TempDir()
+	for _, n := range []int{0, 1, 100, 70000, 1 << 20} {
+		raw := payloadFor(n)
+		packed, err := CompressPayload(raw, CompBzip2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(packed, []byte("BZh")) {
+			t.Fatalf("%d: no BZh magic: % x", n, packed[:min(4, len(packed))])
+		}
+		pp := writeTemp(t, dir, "payload.bz2", packed)
+		if got := output(t, "bzip2", "-dc", pp); got != string(raw) {
+			t.Errorf("%d bytes: bzip2 -d gives %d bytes, first difference at %d", n, len(got), firstDiff([]byte(got), raw))
 		}
 	}
 }

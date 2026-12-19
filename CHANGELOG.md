@@ -2,6 +2,18 @@
 
 Versions are `vMAJOR.MINOR.PATCH`; below v1 a breaking change bumps the MINOR.
 
+## Unreleased
+
+* `--uimage-comp bzip2`: a bzip2-compressed legacy uImage (`ih_comp` 2,
+  `IH_COMP_BZIP2`, one `BZh9` stream written by `go-compressions/bzip2` v0.2.0,
+  reproducible). Reading, `info` and `verify` decompress it under the
+  `--max-size` bound (`compress/bzip2` behind a limit reader; a bomb is
+  `ErrTooLarge`, a damaged stream `ErrSyntax`). Differential tests against
+  `mkimage -C bzip2` (header bytes) and `bzip2 -d` (round trip), a bomb test
+  under a memory limit, fuzz corpus entries, and a wasm same-bytes case.
+* `internal/bench`: a `-bzip2` flag adds the bzip2 row (`bzip2 -9 -kf` as the
+  reference).
+
 ## v0.12.1
 
 Released 2026-12-18. Dependency update, no API or CLI change

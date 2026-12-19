@@ -10,6 +10,7 @@ require (
 )
 
 require (
+	github.com/go-compressions/bzip2 v0.2.0 // indirect
 	github.com/go-simd/matchlen v0.5.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
 )

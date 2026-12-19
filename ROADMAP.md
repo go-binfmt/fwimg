@@ -120,10 +120,11 @@ Fleet state, read 2026-11-25 (`gh repo list go-compressions`, local clones):
 | lz4 | `go-compressions/lz4` v0.6.0 | block format and Apple `bv41` frame in its README (clone of 2026-11-16); the standard LZ4 frame writer U-Boot needs is **not confirmed** — added to go-compressions/lz4 first if missing |
 | lzma | `go-compressions/xz` v0.3.1 | decodes `.xz`, LZMA2 and `.lzma`; an LZMA encoder is tested internally (`internal/lzmacore`), a public `.lzma` writer is not confirmed |
 | lzo | `go-compressions/lzo` v0.4.1 | LZO1X and an lzop reader; writer not confirmed |
-| bzip2 | `go-compressions/bzip2` | repository exists, no release |
+| bzip2 | `go-compressions/bzip2` v0.2.0 | **shipped** (Unreleased): `NewWriterLevel` writes the stream at level 9, `compress/bzip2` reads it under the `--max-size` bound; oracle `mkimage -C bzip2` header equality plus `bzip2 -d` round trip |
 | zstd | — | **none** in go-compressions |
 
-Ship gzip and lz4 in v0.7.0; lzma, lzo, bzip2 and zstd follow as their
+Ship gzip and lz4 in v0.7.0 (bzip2 followed once its encoder was published,
+see the table); lzma, lzo and zstd follow as their
 encoders land in go-compressions (one implementation, the lowest shared
 library). UF2 (spec-notes §8; family IDs pinned from `uf2families.json`,
 oracle Microsoft's `uf2conv.py`) and Verilog (spec-notes §4, oracle
