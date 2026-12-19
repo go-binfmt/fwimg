@@ -85,10 +85,11 @@ func (s oneByteSource) Read(p []byte) (int, error) {
 // lzmaDecompress decodes one LZMA_Alone stream into at most limit bytes.
 //
 // What U-Boot does that this reader refuses, because the device would boot
-// something other than what the file says:
-//   - bytes after the stream (LzmaTools.c passes the whole input and never checks
-//     what is left);
-//   - a header whose properties byte is 225 or more (SZ_ERROR_UNSUPPORTED).
+// something other than what the file says: bytes after the stream (LzmaTools.c
+// passes the whole input and never checks what is left).
+//
+// A header whose properties byte is 225 or more is refused by U-Boot too
+// (SZ_ERROR_UNSUPPORTED), so reader and device agree there.
 //
 // The bounds: a header that states a size above limit is refused before
 // anything is decoded; the decoder's window is allocated lazily and capped at

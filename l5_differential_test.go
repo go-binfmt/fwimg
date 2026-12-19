@@ -3,7 +3,6 @@ package fwimg
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -170,11 +169,13 @@ func TestDifferential_LZMAPayloadAgainstXZ(t *testing.T) {
 
 // What we compress with lzo is an lzop file `lzop -d` and `lzop -t` accept, and
 // it starts with the lzop magic U-Boot's IH_COMP_LZO matches (boot/image.c:214).
-// The file lzop itself writes carries a checksum of the compressed data
-// (flag 0x2) next to the one of the plain data, which U-Boot's parser does not
-// expect (one checksum word per block, lzo1x_decompress.c:78-139): it is
-// refused here, and the file written with lzop's flags for no compressed-data
-// checksum is read.
+// The file lzop 1.04 writes by default carries one checksum per block, of the
+// plain data (flags 0x3000009 in CI: adler32 of the data, no compressed-data
+// bit), which is the shape U-Boot's parser expects (one checksum word per block,
+// lzo1x_decompress.c:78-139), and it is read. A file with a compressed-data
+// checksum (flag 0x2 or 0x200) would be refused, which is the reader's rule but
+// not what lzop writes: the test fails if lzop's default ever carries that bit,
+// instead of passing on the refusal.
 func TestDifferential_LZOPayloadAgainstLzop(t *testing.T) {
 	need(t, "lzop")
 	dir := t.TempDir()
@@ -192,13 +193,11 @@ func TestDifferential_LZOPayloadAgainstLzop(t *testing.T) {
 		rp := writeTemp(t, dir, "raw.bin", raw)
 		theirs := []byte(output(t, "lzop", "-c", "--", rp))
 		flags := binary.BigEndian.Uint32(theirs[9+7+1:])
+		if flags&(lzoFAdler32C|lzoFCRC32C) != 0 {
+			t.Errorf("%d bytes: lzop's default file has flags %#x, a compressed-data checksum, which this reader refuses", n, flags)
+		}
 		back, err := DecompressPayload(theirs, CompLZO, 0)
-		switch {
-		case flags&(lzoFAdler32C|lzoFCRC32C) != 0:
-			if !errors.Is(err, ErrSyntax) {
-				t.Errorf("%d bytes: lzop's file has flags %#x (a compressed-data checksum) and was not refused: %v", n, flags, err)
-			}
-		case err != nil || !bytes.Equal(back, raw):
+		if err != nil || !bytes.Equal(back, raw) {
 			t.Errorf("%d bytes: reading lzop's file (flags %#x): %v", n, flags, err)
 		}
 		t.Logf("%d bytes: lzop writes flags %#x", n, flags)

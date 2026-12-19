@@ -6,10 +6,14 @@ import (
 	"errors"
 	"hash/adler32"
 	"hash/crc32"
+	"math"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/go-compressions/lzo"
 )
 
 // lzoHdr builds an lzop file header by hand with a valid header checksum.
@@ -192,6 +196,50 @@ func TestLZO_DeclaredSizeRefusedBeforeDecoding(t *testing.T) {
 	big = append(big, 0, 0, 0, 0, 1, 2, 3, 4, 5)
 	if _, err := DecompressPayload(lzoFile(lzoHdr(0x1040, 1, lzoFAdler32D), big, lzoEnd), CompLZO, 0); !errors.Is(err, ErrTooLarge) && !errors.Is(err, ErrSyntax) {
 		t.Errorf("4 GiB block: %v", err)
+	}
+}
+
+// The scratch size is the block plus the pad, and a block whose sum does not fit
+// an int has none: on a 32-bit int that is 2^31-16 bytes or more, where the sum
+// wrapped negative and the slice panicked.
+func TestLZO_ScratchSizeFitsTheInt(t *testing.T) {
+	const maxInt = uint64(math.MaxInt)
+	for _, c := range []struct {
+		dlen uint64
+		want int
+		ok   bool
+	}{
+		{0, lzoScratchPad, true},
+		{1 << 18, 1<<18 + lzoScratchPad, true},
+		{maxInt - lzoScratchPad, math.MaxInt, true},
+		{maxInt - lzoScratchPad + 1, 0, false},
+		{maxInt, 0, false},
+		{maxInt + 1, 0, false},
+	} {
+		got, ok := lzoScratchSize(c.dlen)
+		if ok != c.ok || (ok && got != c.want) {
+			t.Errorf("lzoScratchSize(%d) = %d, %v; want %d, %v", c.dlen, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+// End to end on a 32-bit int: a block of 2^31-8 bytes, from a compressed body
+// large enough to pass the expansion bound, under a limit that allows it, is
+// refused as too large instead of panicking on a negative slice bound. It only
+// runs where int is 32 bits (GOARCH=386, arm): elsewhere the same file would ask
+// for a 2 GiB scratch, which the test must not allocate.
+func TestLZO_BlockPastA32BitIntIsRefused(t *testing.T) {
+	if strconv.IntSize != 32 {
+		t.Skip("needs a 32-bit int; TestLZO_ScratchSizeFitsTheInt covers the arithmetic")
+	}
+	const dlen = 0x7ffffff8
+	body := make([]byte, dlen/lzo.MaxExpansion+1)
+	blk := binary.BigEndian.AppendUint32(nil, dlen)
+	blk = binary.BigEndian.AppendUint32(blk, uint32(len(body)))
+	blk = append(append(blk, 0, 0, 0, 0), body...)
+	f := lzoFile(lzoHdr(0x1040, 1, lzoFAdler32D), blk, lzoEnd)
+	if _, err := DecompressPayload(f, CompLZO, 0x7fffffff); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("block of %d bytes on a 32-bit int: %v", dlen, err)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"hash/adler32"
 	"hash/crc32"
 	"io"
+	"math"
 
 	"github.com/go-compressions/lzo"
 )
@@ -154,6 +155,17 @@ func lzoHeader(r *lzoReader) (flags uint32, err error) {
 	return flags, nil
 }
 
+// lzoScratchSize is the size of the buffer a block of dlen decoded bytes needs:
+// dlen plus the pad DecodeBlock may write past it. It reports false when that
+// sum does not fit an int, which on a 32-bit platform is a block of 2^31-16
+// bytes or more: the sum would wrap negative and the slice below would panic.
+func lzoScratchSize(dlen uint64) (int, bool) {
+	if dlen > uint64(math.MaxInt-lzoScratchPad) {
+		return 0, false
+	}
+	return int(dlen) + lzoScratchPad, true
+}
+
 // lzoDecompress decodes an lzop file into at most limit bytes. A block that
 // declares more than the room left is refused (ErrTooLarge) before its scratch
 // is allocated, and so is one that declares more than the format can expand to
@@ -202,7 +214,10 @@ func lzoDecompress(payload []byte, limit uint64) ([]byte, error) {
 		if slen == dlen { // a stored block
 			out = append(out, body...)
 		} else {
-			need := int(dlen) + lzoScratchPad
+			need, ok := lzoScratchSize(dlen)
+			if !ok {
+				return nil, fmt.Errorf("%w: the lzo block of %d bytes does not fit this platform's int", ErrTooLarge, dlen)
+			}
 			if cap(scratch) < need {
 				scratch = make([]byte, need)
 			}
