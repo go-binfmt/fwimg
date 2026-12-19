@@ -38,22 +38,22 @@ func zstdCompress(payload []byte) ([]byte, error) {
 // would boot while showing a different content, so it is refused here rather
 // than silently trimmed. A skippable frame first is refused too: it decodes to
 // nothing.
-func zstdFirstFrame(p []byte) ([]byte, error) {
+func zstdFirstFrame(p []byte) ([]byte, zstd.Header, error) {
 	var h zstd.Header
 	rest, err := h.DecodeAndStrip(p)
 	if err != nil {
-		return nil, err
+		return nil, h, err
 	}
 	if h.Skippable {
-		return nil, errors.New("the first frame is a skippable frame")
+		return nil, h, errors.New("the first frame is a skippable frame")
 	}
 	if h.DictionaryID != 0 {
-		return nil, fmt.Errorf("the frame needs dictionary %d", h.DictionaryID)
+		return nil, h, fmt.Errorf("the frame needs dictionary %d", h.DictionaryID)
 	}
 	off := len(p) - len(rest)
 	for {
 		if len(p)-off < 3 {
-			return nil, errors.New("truncated block header")
+			return nil, h, errors.New("truncated block header")
 		}
 		bh := uint32(p[off]) | uint32(p[off+1])<<8 | uint32(p[off+2])<<16
 		off += 3
@@ -62,10 +62,10 @@ func zstdFirstFrame(p []byte) ([]byte, error) {
 		case 1: // RLE: one byte stands for size repeats
 			size = 1
 		case 3:
-			return nil, errors.New("reserved block type")
+			return nil, h, errors.New("reserved block type")
 		}
 		if len(p)-off < size {
-			return nil, errors.New("truncated block")
+			return nil, h, errors.New("truncated block")
 		}
 		off += size
 		if bh&1 != 0 {
@@ -75,14 +75,14 @@ func zstdFirstFrame(p []byte) ([]byte, error) {
 	// Content_Checksum_flag is bit 2 of the Frame_Header_Descriptor (byte 4).
 	if p[4]&4 != 0 {
 		if len(p)-off < 4 {
-			return nil, errors.New("truncated content checksum")
+			return nil, h, errors.New("truncated content checksum")
 		}
 		off += 4
 	}
 	if off != len(p) {
-		return nil, fmt.Errorf("%d bytes follow the first frame (U-Boot would ignore them)", len(p)-off)
+		return nil, h, fmt.Errorf("%d bytes follow the first frame (U-Boot would ignore them)", len(p)-off)
 	}
-	return p[:off], nil
+	return p[:off], h, nil
 }
 
 // zstdDecompress decodes one frame into at most limit bytes. The bound is the
@@ -90,12 +90,8 @@ func zstdFirstFrame(p []byte) ([]byte, error) {
 // allocate for) and, when the header states the content size, it is checked
 // before anything is decoded. One decoder goroutine, low-memory mode.
 func zstdDecompress(payload []byte, limit uint64) ([]byte, error) {
-	frame, err := zstdFirstFrame(payload)
+	frame, h, err := zstdFirstFrame(payload)
 	if err != nil {
-		return nil, fmt.Errorf("uimage: %w: zstd: %v", ErrSyntax, err)
-	}
-	var h zstd.Header
-	if err := h.Decode(frame); err != nil {
 		return nil, fmt.Errorf("uimage: %w: zstd: %v", ErrSyntax, err)
 	}
 	if h.HasFCS && h.FrameContentSize > limit {
@@ -114,7 +110,7 @@ func zstdDecompress(payload []byte, limit uint64) ([]byte, error) {
 		zstd.WithDecoderMaxWindow(mem),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("uimage: zstd: %w", err)
+		panic("uimage: zstd decoder options: " + err.Error())
 	}
 	defer dec.Close()
 	out, err := dec.DecodeAll(frame, nil)

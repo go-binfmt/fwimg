@@ -75,7 +75,7 @@ func TestZstd_FrameWalk(t *testing.T) {
 	// raw block (2 bytes) then RLE last block: type 1, size 5, one byte
 	rle := []byte{5<<3 | 1<<1 | 1, 0, 0, 'x'}
 	f := zstdFrame(0x00, 0x00, zstdRawBlock(2, false), rle)
-	got, err := zstdFirstFrame(f)
+	got, _, err := zstdFirstFrame(f)
 	if err != nil || len(got) != len(f) {
 		t.Fatalf("raw+rle: %d of %d, %v", len(got), len(f), err)
 	}
@@ -84,8 +84,13 @@ func TestZstd_FrameWalk(t *testing.T) {
 		t.Errorf("raw+rle decodes to %q, %v", out, err)
 	}
 	// the flag says a checksum follows: its absence is a truncation
-	if _, err := zstdFirstFrame(zstdFrame(0x04, 0x00, zstdRawBlock(1, true))); err == nil {
-		t.Error("a missing checksum was accepted")
+	if _, _, err := zstdFirstFrame(zstdFrame(0x04, 0x00, zstdRawBlock(1, true))); err == nil || !strings.Contains(err.Error(), "truncated content checksum") {
+		t.Errorf("a missing checksum: %v", err)
+	}
+	// DecompressPayload reports the walk's cause, not a generic failure
+	skippable := append([]byte{0x50, 0x2a, 0x4d, 0x18, 0, 0, 0, 0}, f...)
+	if _, err := DecompressPayload(skippable, CompZstd, 0); !errors.Is(err, ErrSyntax) || !strings.Contains(err.Error(), "skippable") {
+		t.Errorf("skippable first frame: %v", err)
 	}
 }
 
@@ -105,14 +110,30 @@ func TestZstd_WalkRefusalsAreNamed(t *testing.T) {
 		{"short block", zstdFrame(0, 0, zstdRawBlock(5, true)[:5]), "truncated block"},
 		{"reserved block", zstdFrame(0, 0, []byte{3<<1 | 1, 0, 0}), "reserved block type"},
 	} {
-		_, err := zstdFirstFrame(c.in)
+		_, _, err := zstdFirstFrame(c.in)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want it to name %q", c.name, err, c.want)
 		}
 	}
 	// "truncated block" must not be the answer for a missing header
-	if _, err := zstdFirstFrame(zstdFrame(0, 0, []byte{1, 0})); err != nil && err.Error() == "truncated block" {
+	if _, _, err := zstdFirstFrame(zstdFrame(0, 0, []byte{1, 0})); err != nil && err.Error() == "truncated block" {
 		t.Error("a short block header was reported as a short block")
+	}
+}
+
+// A declared content size past the bound is refused before a decoder exists:
+// a decoder costs allocations a refusal does not.
+func TestZstd_DeclaredSizeRefusedBeforeDecoding(t *testing.T) {
+	// FCS flag 1: two bytes, value+256 = 65791 bytes declared, 3 present
+	f := zstdFrame(0x40, 0x00, []byte{0xff, 0xff}, zstdRawBlock(3, true))
+	if _, err := DecompressPayload(f, CompZstd, 1000); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("declared size past the bound: %v", err)
+	}
+	refused := testing.AllocsPerRun(20, func() { _, _ = DecompressPayload(f, CompZstd, 1000) })
+	// the same frame under a bound it fits goes through a decoder
+	decoded := testing.AllocsPerRun(20, func() { _, _ = DecompressPayload(f, CompZstd, 1<<20) })
+	if refused*2 > decoded {
+		t.Errorf("a refused frame costs %v allocations, a decoded one %v: the decoder was built", refused, decoded)
 	}
 }
 
