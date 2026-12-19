@@ -167,3 +167,42 @@ func TestLZMA_HugeDictionaryUnderAMemoryLimit(t *testing.T) {
 		t.Errorf("unexpected error class: %v", err)
 	}
 }
+
+// A sink that fails, or a dictionary the encoder refuses, is an error named for
+// the format, at the construction, the write and the close.
+func TestLZMA_EncoderFailures(t *testing.T) {
+	for name, c := range map[string]struct {
+		size, failAt int
+		dict         uint32
+	}{
+		"dictionary": {10, 1 << 30, 1},
+		"write":      {1 << 20, 0, 1 << 20},
+		"close":      {10, 13, 1 << 20},
+	} {
+		err := lzmaCompressTo(&sinkFailAt{c.failAt}, payloadFor(c.size), c.dict)
+		if err == nil || !strings.HasPrefix(err.Error(), "uimage: lzma: ") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := lzmaCompressTo(&sinkFailAt{1 << 30}, payloadFor(10), 1<<20); err != nil {
+		t.Errorf("a sink that holds: %v", err)
+	}
+}
+
+// A payload shorter than the header is a truncated stream, not a panic, and the
+// one-byte source answers an empty read with nothing.
+func TestLZMA_ShortInputAndEmptyRead(t *testing.T) {
+	for _, n := range []int{0, 1, 5, 12} {
+		noPanic(t, "a short payload", func() {
+			_, err := DecompressPayload(make([]byte, n), CompLZMA, 0)
+			if !errors.Is(err, ErrSyntax) || !strings.Contains(err.Error(), "truncated") {
+				t.Errorf("%d bytes: %v", n, err)
+			}
+		})
+	}
+	noPanic(t, "an empty read", func() {
+		if n, err := (oneByteSource{bytes.NewReader([]byte("abc"))}).Read(nil); n != 0 || err != nil {
+			t.Errorf("Read(nil) = %d, %v", n, err)
+		}
+	})
+}

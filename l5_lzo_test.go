@@ -224,3 +224,105 @@ func TestLZO_Bomb(t *testing.T) {
 		t.Errorf("with the bound raised only %d bytes were allocated: the test cannot see the bound", unbounded)
 	}
 }
+
+// sinkFailAt accepts n bytes and then fails.
+type sinkFailAt struct{ n int }
+
+func (f *sinkFailAt) Write(p []byte) (int, error) {
+	if f.n <= 0 {
+		return 0, errors.New("sink failed")
+	}
+	if len(p) > f.n {
+		k := f.n
+		f.n = 0
+		return k, errors.New("sink failed")
+	}
+	f.n -= len(p)
+	return len(p), nil
+}
+
+// A failing sink is an error at the write of a large payload and at the close
+// of a small one, each named for the format.
+func TestLZO_SinkFailures(t *testing.T) {
+	for name, c := range map[string]struct {
+		size, failAt int
+	}{
+		"write": {300000, 0},
+		"close": {10, 40},
+	} {
+		err := lzoCompressTo(&sinkFailAt{c.failAt}, payloadFor(c.size))
+		if err == nil || !strings.HasPrefix(err.Error(), "uimage: lzo: ") || !strings.Contains(err.Error(), "sink failed") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := lzoCompressTo(&sinkFailAt{1 << 30}, payloadFor(10)); err != nil {
+		t.Errorf("a sink that holds: %v", err)
+	}
+}
+
+// Every cut inside the header is named as a truncated header, not as another
+// fault, and a name is walked through.
+func TestLZO_HeaderCutsAreNamed(t *testing.T) {
+	good := lzoHdr(0x1040, 1, 0x03000001)
+	for n := len(lzoMagic); n < len(good); n++ {
+		noPanic(t, "a cut header", func() {
+			_, err := DecompressPayload(good[:n], CompLZO, 0)
+			if !errors.Is(err, ErrSyntax) || !strings.Contains(err.Error(), "truncated header") {
+				t.Errorf("cut at %d of %d: %v", n, len(good), err)
+			}
+		})
+	}
+	for n := 0; n < len(lzoMagic); n++ {
+		if _, err := DecompressPayload(good[:n], CompLZO, 0); !errors.Is(err, ErrSyntax) || !strings.Contains(err.Error(), "bad magic") {
+			t.Errorf("magic cut at %d: %v", n, err)
+		}
+	}
+	// a header with a three-byte name, cut inside the name and inside the sum
+	var h []byte
+	h = binary.BigEndian.AppendUint16(h, 0x1040)
+	h = binary.BigEndian.AppendUint16(h, 0x20a0)
+	h = binary.BigEndian.AppendUint16(h, 0x0940)
+	h = append(h, 1, 5)
+	h = binary.BigEndian.AppendUint32(h, lzoFAdler32D)
+	h = append(h, make([]byte, 12)...)
+	h = append(h, 3, 'a', 'b', 'c')
+	h = binary.BigEndian.AppendUint32(h, adler32.Checksum(h))
+	named := append(append([]byte{}, lzoMagic...), h...)
+	if out, err := DecompressPayload(lzoFile(named, lzoStored([]byte("hello")), lzoEnd), CompLZO, 0); err != nil || string(out) != "hello" {
+		t.Errorf("named file: %q, %v", out, err)
+	}
+	for n := len(lzoMagic) + 20; n < len(named); n++ {
+		if _, err := DecompressPayload(named[:n], CompLZO, 0); !errors.Is(err, ErrSyntax) || !strings.Contains(err.Error(), "truncated header") {
+			t.Errorf("named cut at %d of %d: %v", n, len(named), err)
+		}
+	}
+}
+
+// A block whose body does not decode, or decodes to other than the declared
+// size, is refused with the block's offset and cause.
+func TestLZO_BlockDecodeFaults(t *testing.T) {
+	good := lzoHdr(0x1040, 1, 0x03000001)
+	block := func(dlen uint32, body []byte, sum uint32) []byte {
+		b := binary.BigEndian.AppendUint32(nil, dlen)
+		b = binary.BigEndian.AppendUint32(b, uint32(len(body)))
+		b = binary.BigEndian.AppendUint32(b, sum)
+		return append(b, body...)
+	}
+	// a literal run of "hello" and the end-of-stream marker
+	hello := []byte{22, 'h', 'e', 'l', 'l', 'o', 0x11, 0, 0}
+	for _, c := range []struct {
+		name string
+		in   []byte
+		want string
+	}{
+		{"corrupt body", lzoFile(good, block(20, bytes.Repeat([]byte{0xff}, 8), 0), lzoEnd), "block at 0:"},
+		{"short decode", lzoFile(good, block(10, hello, adler32.Checksum([]byte("hello"))), lzoEnd), "block decodes to 5 bytes, declared 10"},
+	} {
+		noPanic(t, c.name, func() {
+			_, err := DecompressPayload(c.in, CompLZO, 0)
+			if !errors.Is(err, ErrSyntax) || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%s: %v, want ErrSyntax naming %q", c.name, err, c.want)
+			}
+		})
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/adler32"
 	"hash/crc32"
+	"io"
 
 	"github.com/go-compressions/lzo"
 )
@@ -41,48 +42,63 @@ const (
 // U-Boot's skip arithmetic expects.
 func lzoCompress(payload []byte) ([]byte, error) {
 	var b bytes.Buffer
-	w := lzo.NewWriter(&b)
-	if _, err := w.Write(payload); err != nil {
-		return nil, fmt.Errorf("uimage: lzo: %w", err)
-	}
-	if err := w.Close(); err != nil {
-		return nil, fmt.Errorf("uimage: lzo: %w", err)
+	if err := lzoCompressTo(&b, payload); err != nil {
+		return nil, err
 	}
 	return b.Bytes(), nil
 }
 
+// lzoCompressTo writes the file to dst; a failing sink is an error.
+func lzoCompressTo(dst io.Writer, payload []byte) error {
+	w := lzo.NewWriter(dst)
+	if _, err := w.Write(payload); err != nil {
+		return fmt.Errorf("uimage: lzo: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("uimage: lzo: %w", err)
+	}
+	return nil
+}
+
 // lzoReader walks the bytes of an lzop file.
+//
+// The reader is sticky: once a take runs past the end it returns nil and every
+// later take returns nil too, so a caller checks r.short once per group.
 type lzoReader struct {
-	p   []byte
-	off int
+	p     []byte
+	off   int
+	short bool
 }
 
-func (r *lzoReader) take(n int) ([]byte, error) {
-	if n < 0 || len(r.p)-r.off < n {
-		return nil, errors.New("truncated")
+// take returns the next n bytes, or nil (and marks the reader short) when fewer
+// remain. A nil result for n == 0 is never produced: it returns an empty slice.
+func (r *lzoReader) take(n int) []byte {
+	if r.short || n < 0 || len(r.p)-r.off < n {
+		r.short = true
+		return nil
 	}
-	s := r.p[r.off : r.off+n]
+	s := r.p[r.off : r.off+n : r.off+n]
 	r.off += n
-	return s, nil
+	return s
 }
 
-func (r *lzoReader) be32() (uint32, error) {
-	s, err := r.take(4)
-	if err != nil {
-		return 0, err
+// be32 returns the next big-endian word, 0 once the reader is short.
+func (r *lzoReader) be32() uint32 {
+	s := r.take(4)
+	if s == nil {
+		return 0
 	}
-	return binary.BigEndian.Uint32(s), nil
+	return binary.BigEndian.Uint32(s)
 }
 
 // lzoHeader parses the file header and returns the flags.
 func lzoHeader(r *lzoReader) (flags uint32, err error) {
-	m, err := r.take(len(lzoMagic))
-	if err != nil || !bytes.Equal(m, lzoMagic) {
+	if !bytes.Equal(r.take(len(lzoMagic)), lzoMagic) { // a short read is nil
 		return 0, errors.New("bad magic")
 	}
 	start := r.off
-	v, err := r.take(7) // version, library version, version needed, method
-	if err != nil {
+	v := r.take(7) // version, library version, version needed, method
+	if v == nil {
 		return 0, errors.New("truncated header")
 	}
 	version := binary.BigEndian.Uint16(v)
@@ -90,11 +106,10 @@ func lzoHeader(r *lzoReader) (flags uint32, err error) {
 		return 0, fmt.Errorf("method %d is not LZO1X", method)
 	}
 	if version >= lzoMinVersion {
-		if _, err = r.take(1); err != nil { // level
-			return 0, errors.New("truncated header")
-		}
+		r.take(1) // level
 	}
-	if flags, err = r.be32(); err != nil {
+	flags = r.be32()
+	if r.short {
 		return 0, errors.New("truncated header")
 	}
 	switch {
@@ -111,23 +126,15 @@ func lzoHeader(r *lzoReader) (flags uint32, err error) {
 	if d != lzoFAdler32D && d != lzoFCRC32D {
 		return 0, errors.New("the uncompressed-data checksum flags must name exactly one checksum: U-Boot skips one checksum word per block and would misparse")
 	}
-	if _, err = r.take(8); err != nil { // mode, mtime low
-		return 0, errors.New("truncated header")
-	}
+	r.take(8) // mode, mtime low
 	if version >= lzoMinVersion {
-		if _, err = r.take(4); err != nil { // mtime high
-			return 0, errors.New("truncated header")
-		}
+		r.take(4) // mtime high
 	}
-	n, err := r.take(1)
-	if err != nil {
-		return 0, errors.New("truncated header")
+	if n := r.take(1); n != nil {
+		r.take(int(n[0])) // name
 	}
-	if _, err = r.take(int(n[0])); err != nil { // name
-		return 0, errors.New("truncated header")
-	}
-	sum, err := r.be32()
-	if err != nil {
+	sum := r.be32()
+	if r.short {
 		return 0, errors.New("truncated header")
 	}
 	// U-Boot never checks it; a damaged header is still a damaged file.
@@ -159,8 +166,8 @@ func lzoDecompress(payload []byte, limit uint64) ([]byte, error) {
 	}
 	var out, scratch []byte
 	for {
-		dlen32, err := r.be32()
-		if err != nil {
+		dlen32 := r.be32()
+		if r.short {
 			return bad("no end-of-file marker (U-Boot would fail with an input overrun)")
 		}
 		if dlen32 == 0 {
@@ -170,25 +177,22 @@ func lzoDecompress(payload []byte, limit uint64) ([]byte, error) {
 		if dlen > limit-uint64(len(out)) {
 			return nil, fmt.Errorf("%w: the lzo payload expands past %d bytes", ErrTooLarge, limit)
 		}
-		slen32, err := r.be32()
-		if err != nil {
+		slen32 := r.be32()
+		sumWord := r.take(4)
+		if r.short {
 			return bad("truncated block header")
 		}
 		slen := uint64(slen32)
 		if slen == 0 || slen > dlen {
 			return bad("block of %d bytes declares %d compressed", dlen, slen)
 		}
-		sumWord, err := r.take(4)
-		if err != nil {
-			return bad("truncated block header")
-		}
 		// Expansion bound: a block cannot decode to more than MaxExpansion times
 		// its input, so a header that claims more is refused before the scratch.
 		if dlen > slen*lzo.MaxExpansion {
 			return bad("block of %d bytes cannot come from %d compressed bytes", dlen, slen)
 		}
-		body, err := r.take(int(slen))
-		if err != nil {
+		body := r.take(int(slen))
+		if r.short {
 			return bad("truncated block")
 		}
 		start := len(out)

@@ -44,20 +44,29 @@ func lzmaDict(n int) uint32 {
 // field all ones (unknown) and an end marker. U-Boot accepts that pairing
 // (LzmaDec.c:925-1028: at the output limit it looks for the marker).
 func lzmaCompress(payload []byte) ([]byte, error) {
-	cfg := lzma.DefaultWriterConfig()
-	cfg.DictSize = lzmaDict(len(payload))
 	var b bytes.Buffer
-	w, err := lzma.NewWriterConfig(&b, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("uimage: lzma: %w", err)
-	}
-	if _, err := w.Write(payload); err != nil {
-		return nil, fmt.Errorf("uimage: lzma: %w", err)
-	}
-	if err := w.Close(); err != nil {
-		return nil, fmt.Errorf("uimage: lzma: %w", err)
+	if err := lzmaCompressTo(&b, payload, lzmaDict(len(payload))); err != nil {
+		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// lzmaCompressTo writes the stream to dst with the given dictionary size; a
+// size the encoder refuses, or a sink that fails, is an error.
+func lzmaCompressTo(dst io.Writer, payload []byte, dict uint32) error {
+	cfg := lzma.DefaultWriterConfig()
+	cfg.DictSize = dict
+	w, err := lzma.NewWriterConfig(dst, cfg)
+	if err != nil {
+		return fmt.Errorf("uimage: lzma: %w", err)
+	}
+	if _, err := w.Write(payload); err != nil {
+		return fmt.Errorf("uimage: lzma: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("uimage: lzma: %w", err)
+	}
+	return nil
 }
 
 // oneByteSource hands the decoder one byte per Read, so it reads nothing ahead
@@ -96,10 +105,12 @@ func lzmaDecompress(payload []byte, limit uint64) ([]byte, error) {
 	}
 	src := bytes.NewReader(payload)
 	r, err := lzma.ReaderConfig{MaxDictionary: int(max(limit, lzmaMinDict))}.NewReader(oneByteSource{src})
-	if err != nil {
-		return nil, fmt.Errorf("uimage: %w: lzma: %v", ErrSyntax, err)
+	// The header was checked above, so the reader's own header read cannot fail;
+	// its error and the stream's share one path.
+	var out []byte
+	if err == nil {
+		out, err = io.ReadAll(io.LimitReader(r, int64(limit)+1))
 	}
-	out, err := io.ReadAll(io.LimitReader(r, int64(limit)+1))
 	if err != nil {
 		if errors.Is(err, lzma.ErrTooLarge) {
 			return nil, fmt.Errorf("%w: the lzma payload expands past %d bytes", ErrTooLarge, limit)
