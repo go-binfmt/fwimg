@@ -4,6 +4,26 @@ Versions are `vMAJOR.MINOR.PATCH`; below v1 a breaking change bumps the MINOR.
 
 ## Unreleased
 
+* `--uimage-comp zstd`: a Zstandard-compressed legacy uImage (`ih_comp` 6,
+  `IH_COMP_ZSTD`, include/image.h:257), written and read with
+  `github.com/klauspost/compress/zstd` v1.21.0 (new dependency). One frame, one
+  encoder goroutine, `SpeedBestCompression`, content checksum on, the content
+  size recorded: reproducible. Reading, `info` and `verify` decode it under the
+  `--max-size` bound (a declared content size past the bound is refused before
+  decoding; the decoder's memory and window are capped at `max(bound, 1 MiB)`;
+  a bomb is `ErrTooLarge`, a damaged frame `ErrSyntax`). U-Boot decodes only
+  the first frame and ignores what follows (lib/zstd/zstd.c:36-55); a payload
+  carrying a second frame or trailing bytes is refused here rather than shown
+  as something the device would not load. Differential tests against
+  `mkimage -C zstd` (header bytes, listing) and `zstd -d` / `zstd -19`, a bomb
+  and window test under a memory limit, fuzz corpus entries, and a wasm
+  same-bytes case.
+* CI installs `zstd` for the differential lane.
+
+## v0.13.0
+
+Released 2026-12-19 (go-binfmt/fwimg#65).
+
 * `--uimage-comp bzip2`: a bzip2-compressed legacy uImage (`ih_comp` 2,
   `IH_COMP_BZIP2`, one `BZh9` stream written by `go-compressions/bzip2` v0.2.0,
   reproducible). Reading, `info` and `verify` decompress it under the
