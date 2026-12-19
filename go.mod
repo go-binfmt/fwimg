@@ -5,12 +5,12 @@ go 1.27.5
 require (
 	github.com/go-binfmt/elfpatch v0.6.2
 	github.com/go-binfmt/fdt v0.1.2
+	github.com/go-compressions/bzip2 v0.2.0
 	github.com/go-compressions/lz4 v0.7.0
 	github.com/go-hamadryad/hamadryad v0.18.0
 )
 
 require (
-	github.com/go-compressions/bzip2 v0.2.0 // indirect
 	github.com/go-simd/matchlen v0.5.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
 )
