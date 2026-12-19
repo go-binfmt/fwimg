@@ -118,14 +118,14 @@ Fleet state, read 2026-11-25 (`gh repo list go-compressions`, local clones):
 |---|---|---|
 | gzip | Go stdlib `compress/gzip` | available |
 | lz4 | `go-compressions/lz4` v0.6.0 | block format and Apple `bv41` frame in its README (clone of 2026-11-16); the standard LZ4 frame writer U-Boot needs is **not confirmed** — added to go-compressions/lz4 first if missing |
-| lzma | `go-compressions/xz` v0.3.1 | decodes `.xz`, LZMA2 and `.lzma`; an LZMA encoder is tested internally (`internal/lzmacore`), a public `.lzma` writer is not confirmed |
-| lzo | `go-compressions/lzo` v0.4.1 | LZO1X and an lzop reader; writer not confirmed |
+| lzma | `go-compressions/xz` v0.4.1 | **shipped** (Unreleased): `lzma.NewWriter` with preset 6 and a payload-sized dictionary writes the `.lzma` file; reading refuses trailing bytes (U-Boot ignores them); oracle `xz --format=lzma` byte equality plus `xz -d` |
+| lzo | `go-compressions/lzo` v0.5.0 | **shipped** (Unreleased): lzop file, adler32 per block; own container walker that checks the checksums U-Boot skips (lib/lzo/lzo1x_decompress.c:45-139); oracle `lzop -t` / `-dc` |
 | bzip2 | `go-compressions/bzip2` v0.2.0 | **shipped** (v0.13.0): `NewWriterLevel` writes the stream at level 9, `compress/bzip2` reads it under the `--max-size` bound; oracle `mkimage -C bzip2` header equality plus `bzip2 -d` round trip |
 | zstd | `github.com/klauspost/compress/zstd` v1.21.0 (user's decision, no own port) | **shipped** (Unreleased): one frame, one encoder goroutine, `SpeedBestCompression`; reading refuses trailing bytes (U-Boot ignores them, `lib/zstd/zstd.c:36-55`); oracle `mkimage -C zstd` plus `zstd -d` |
 
 Ship gzip and lz4 in v0.7.0 (bzip2 followed once its encoder was published,
-see the table; zstd shipped with klauspost/compress); lzma and lzo follow as their
-encoders land in go-compressions (one implementation, the lowest shared
+see the table; zstd shipped with klauspost/compress; lzma and lzo shipped once their
+encoders landed in go-compressions: one implementation, the lowest shared
 library). UF2 (spec-notes §8; family IDs pinned from `uf2families.json`,
 oracle Microsoft's `uf2conv.py`) and Verilog (spec-notes §4, oracle
 `objcopy -O verilog --verilog-data-width`, trailing-space quirk included).

@@ -44,7 +44,7 @@ type op struct {
 // ELF, because the reference has no ELF reader (uf2conv.py).
 func fromFlat(o op) bool { return strings.HasPrefix(o.name, "-O uf2") }
 
-type tools struct{ objcopy, mkimage, fwimg, uf2conv, dumpimage, bzip2, zstd string }
+type tools struct{ objcopy, mkimage, fwimg, uf2conv, dumpimage, bzip2, zstd, xz, lzop string }
 
 // fitWrite is the FIT row of v0.9.0: mkimage -f compiles an ITS that includes
 // the flat payload (flat+".its", written per fixture) and fwimg builds the same
@@ -133,6 +133,28 @@ func l5Ops(t tools) []op {
 				return []string{"-O", "uimage", "--uimage-comp", "zstd", "--uimage-arch", "arm", "--load", "0x80000", "--entry", "0x80000", "--name", "fw", "-o", out, elf}
 			}})
 	}
+	if t.xz != "" {
+		// xz --format=lzma -6 is the encoder this package matches byte for byte
+		// (preset 6, dictionary sized to the payload by the oracle test).
+		rows = append(rows, op{name: "-O uimage --uimage-comp lzma (xz --format=lzma -T1 -6 flat file: compression only, the mkimage wrap is not counted)",
+			ref: func(t tools, _, flat, _ string) []string {
+				return []string{t.xz, "--format=lzma", "-T1", "-6", "-k", "-f", flat}
+			},
+			ours: func(elf, out string) []string {
+				return []string{"-O", "uimage", "--uimage-comp", "lzma", "--uimage-arch", "arm", "--load", "0x80000", "--entry", "0x80000", "--name", "fw", "-o", out, elf}
+			}})
+	}
+	if t.lzop != "" {
+		// lzop -3 is its default level (LZO1X-1); the level match with the Go
+		// encoder is unverified. Compression only, the mkimage wrap is not counted.
+		rows = append(rows, op{name: "-O uimage --uimage-comp lzo (lzop -3 flat file: compression only, the mkimage wrap is not counted)",
+			ref: func(t tools, _, flat, _ string) []string {
+				return []string{t.lzop, "-3", "-q", "-f", flat}
+			},
+			ours: func(elf, out string) []string {
+				return []string{"-O", "uimage", "--uimage-comp", "lzo", "--uimage-arch", "arm", "--load", "0x80000", "--entry", "0x80000", "--name", "fw", "-o", out, elf}
+			}})
+	}
 	if t.uf2conv != "" {
 		rows = append(rows, op{name: "-O uf2 (uf2conv.py: flat file in)",
 			ref: func(t tools, _, flat, out string) []string {
@@ -199,6 +221,8 @@ func run(args []string, w io.Writer, mk func(dir string) ([]fixture, error)) err
 	fs.StringVar(&t.dumpimage, "dumpimage", "", "dumpimage binary; empty skips the FIT rows (write against mkimage -f, read against mkimage -l and dumpimage -l)")
 	fs.StringVar(&t.bzip2, "bzip2", "", "bzip2 binary; empty skips the bzip2 uImage row")
 	fs.StringVar(&t.zstd, "zstd", "", "zstd binary; empty skips the zstd uImage row")
+	fs.StringVar(&t.xz, "xz", "", "xz binary; empty skips the lzma uImage row")
+	fs.StringVar(&t.lzop, "lzop", "", "lzop binary; empty skips the lzo uImage row")
 	rounds := fs.Int("rounds", 40, "interleaved rounds per operation and file")
 	hello := fs.String("hello", "", "empty Go program (internal/floor/hello), built like fwimg: with -cobra, adds the floor table")
 	cobra := fs.String("cobra", "", "cobra root that does nothing (internal/floor/cobraonly), built like fwimg")

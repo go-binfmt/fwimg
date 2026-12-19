@@ -4,6 +4,22 @@ Versions are `vMAJOR.MINOR.PATCH`; below v1 a breaking change bumps the MINOR.
 
 ## Unreleased
 
+* `--uimage-comp lzma` and `--uimage-comp lzo`: legacy uImages with `ih_comp` 3
+  (`IH_COMP_LZMA`) and 4 (`IH_COMP_LZO`, include/image.h:254-255), written and
+  read with `go-compressions/xz` v0.4.1 and `go-compressions/lzo` v0.5.0 (new
+  dependencies). lzma is the `.lzma` file `xz --format=lzma` writes (preset 6,
+  dictionary = payload size rounded up to a power of two in 4 KiB..8 MiB, end
+  marker); lzo is an lzop file with adler32 block checksums. Reading follows the
+  U-Boot containers (lib/lzma/LzmaTools.c, lib/lzo/lzo1x_decompress.c:45-139)
+  but refuses what the device ignores: bytes after the stream or the lzo
+  terminator, a bad lzo block or header checksum, an lzma properties byte above
+  224. A stated size or block size past `--max-size` is refused before decoding;
+  a bomb is `ErrTooLarge`, damage `ErrSyntax`. Differential tests against
+  `xz --format=lzma` (byte-identical, plus `xz -d`) and `lzop` (`-t`, `-dc`, and
+  reading lzop's own file), bomb tests under a memory limit, fuzz corpus entries.
+* `README.md` and the zstd entry below no longer say nothing is allocated for a
+  refusal; the zstd bomb with no content size is checked by an allocation cap.
+* CI installs `xz-utils` and `lzop` for the differential lane.
 * `--uimage-comp zstd`: a Zstandard-compressed legacy uImage (`ih_comp` 6,
   `IH_COMP_ZSTD`, include/image.h:257), written and read with
   `github.com/klauspost/compress/zstd` v1.21.0 (new dependency). One frame, one

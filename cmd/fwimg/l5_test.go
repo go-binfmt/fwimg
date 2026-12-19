@@ -152,8 +152,8 @@ func TestL5_FlagRefusals(t *testing.T) {
 		want string
 	}{
 		"comp without uimage":        {[]string{"-O", "srec", "--uimage-comp", "gzip"}, "only for -O uimage"},
-		"unknown comp":               {[]string{"-O", "uimage", "--uimage-comp", "lzma", "--uimage-arch", "arm", "--entry", "0"}, "lzma"},
-		"unknown comp, other format": {[]string{"-O", "srec", "--uimage-comp", "lzma"}, "lzma"},
+		"unknown comp":               {[]string{"-O", "uimage", "--uimage-comp", "xz", "--uimage-arch", "arm", "--entry", "0"}, "xz"},
+		"unknown comp, other format": {[]string{"-O", "srec", "--uimage-comp", "xz"}, "xz"},
 		"family without uf2":         {[]string{"-O", "srec", "--uf2-family", "rp2040"}, "only for -O uf2"},
 		"unknown family":             {[]string{"-O", "uf2", "--uf2-family", "nosuchchip"}, "nosuchchip"},
 		"zero family":                {[]string{"-O", "uf2", "--uf2-family", "0"}, "non-zero"},
