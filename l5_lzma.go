@@ -45,10 +45,10 @@ func lzmaDict(n int) uint32 {
 // (LzmaDec.c:925-1028: at the output limit it looks for the marker).
 func lzmaCompress(payload []byte) ([]byte, error) {
 	var b bytes.Buffer
-	if err := lzmaCompressTo(&b, payload, lzmaDict(len(payload))); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
+	// The sink is memory and the dictionary size is always valid, so the error
+	// is nil here; lzmaCompressTo is where the failures are exercised.
+	err := lzmaCompressTo(&b, payload, lzmaDict(len(payload)))
+	return b.Bytes(), err
 }
 
 // lzmaCompressTo writes the stream to dst with the given dictionary size; a
@@ -56,14 +56,16 @@ func lzmaCompress(payload []byte) ([]byte, error) {
 func lzmaCompressTo(dst io.Writer, payload []byte, dict uint32) error {
 	cfg := lzma.DefaultWriterConfig()
 	cfg.DictSize = dict
+	// One error path for the configuration, the write and the close: the first
+	// failure is the one reported, and a later step never runs after it.
 	w, err := lzma.NewWriterConfig(dst, cfg)
+	if err == nil {
+		_, err = w.Write(payload)
+	}
+	if err == nil {
+		err = w.Close()
+	}
 	if err != nil {
-		return fmt.Errorf("uimage: lzma: %w", err)
-	}
-	if _, err := w.Write(payload); err != nil {
-		return fmt.Errorf("uimage: lzma: %w", err)
-	}
-	if err := w.Close(); err != nil {
 		return fmt.Errorf("uimage: lzma: %w", err)
 	}
 	return nil

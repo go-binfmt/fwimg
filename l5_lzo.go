@@ -42,19 +42,22 @@ const (
 // U-Boot's skip arithmetic expects.
 func lzoCompress(payload []byte) ([]byte, error) {
 	var b bytes.Buffer
-	if err := lzoCompressTo(&b, payload); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
+	// The sink is memory, so the error is nil here; lzoCompressTo is where the
+	// failures are exercised.
+	err := lzoCompressTo(&b, payload)
+	return b.Bytes(), err
 }
 
 // lzoCompressTo writes the file to dst; a failing sink is an error.
 func lzoCompressTo(dst io.Writer, payload []byte) error {
 	w := lzo.NewWriter(dst)
-	if _, err := w.Write(payload); err != nil {
-		return fmt.Errorf("uimage: lzo: %w", err)
+	// One error path: the first failure is reported, and Close never runs after
+	// a failed Write.
+	_, err := w.Write(payload)
+	if err == nil {
+		err = w.Close()
 	}
-	if err := w.Close(); err != nil {
+	if err != nil {
 		return fmt.Errorf("uimage: lzo: %w", err)
 	}
 	return nil

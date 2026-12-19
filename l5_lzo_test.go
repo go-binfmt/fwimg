@@ -326,3 +326,25 @@ func TestLZO_BlockDecodeFaults(t *testing.T) {
 		})
 	}
 }
+
+// sinkFailFirst fails its first write and accepts every later one, so only the
+// step that wrote first can report the failure.
+type sinkFailFirst struct{ failed bool }
+
+func (f *sinkFailFirst) Write(p []byte) (int, error) {
+	if !f.failed {
+		f.failed = true
+		return 0, errors.New("sink failed once")
+	}
+	return len(p), nil
+}
+
+// The failure of the write is reported by the write, not left to the close.
+func TestEncoders_WriteFailureIsReportedByTheWrite(t *testing.T) {
+	if err := lzoCompressTo(&sinkFailFirst{}, payloadFor(300000)); err == nil || !strings.Contains(err.Error(), "sink failed once") {
+		t.Errorf("lzo: %v", err)
+	}
+	if err := lzmaCompressTo(&sinkFailFirst{}, payloadFor(1<<20), 1<<20); err == nil || !strings.Contains(err.Error(), "sink failed once") {
+		t.Errorf("lzma: %v", err)
+	}
+}
