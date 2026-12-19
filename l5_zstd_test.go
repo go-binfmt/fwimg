@@ -55,9 +55,11 @@ func TestZstd_TruncationsAndDamage(t *testing.T) {
 	raw := payloadFor(2000)
 	a, _ := CompressPayload(raw, CompZstd)
 	for n := 0; n < len(a); n++ {
-		if _, err := DecompressPayload(a[:n], CompZstd, 0); !errors.Is(err, ErrSyntax) {
-			t.Fatalf("cut at %d of %d: %v", n, len(a), err)
-		}
+		noPanic(t, "a cut frame", func() {
+			if _, err := DecompressPayload(a[:n], CompZstd, 0); !errors.Is(err, ErrSyntax) {
+				t.Errorf("cut at %d of %d: %v", n, len(a), err)
+			}
+		})
 	}
 	// the content checksum covers the output: a flipped bit in the last four bytes
 	b := append([]byte{}, a...)
@@ -112,10 +114,12 @@ func TestZstd_WalkRefusalsAreNamed(t *testing.T) {
 		{"short block", zstdFrame(0, 0, zstdRawBlock(5, true)[:5]), "truncated block"},
 		{"reserved block", zstdFrame(0, 0, []byte{3<<1 | 1, 0, 0}), "reserved block type"},
 	} {
-		_, _, err := zstdFirstFrame(c.in)
-		if err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v, want it to name %q", c.name, err, c.want)
-		}
+		noPanic(t, c.name, func() {
+			_, _, err := zstdFirstFrame(c.in)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%s: %v, want it to name %q", c.name, err, c.want)
+			}
+		})
 	}
 	// "truncated block" must not be the answer for a missing header
 	if _, _, err := zstdFirstFrame(zstdFrame(0, 0, []byte{1, 0})); err != nil && err.Error() == "truncated block" {
@@ -132,13 +136,17 @@ func TestZstd_ConstructionErrorsAreReturned(t *testing.T) {
 		t.Fatal(err)
 	}
 	zstdTestEncOpts = []zstd.EOption{zstd.WithWindowSize(1)}
-	if out, err := CompressPayload([]byte("hello"), CompZstd); err == nil || out != nil {
-		t.Errorf("encoder refused to build: %v, %d bytes", err, len(out))
-	}
+	noPanic(t, "encoder", func() {
+		if out, err := CompressPayload([]byte("hello"), CompZstd); err == nil || out != nil {
+			t.Errorf("encoder refused to build: %v, %d bytes", err, len(out))
+		}
+	})
 	zstdTestDecOpts = []zstd.DOption{zstd.WithDecoderMaxWindow(1)}
-	if out, err := DecompressPayload(f, CompZstd, 0); err == nil || out != nil {
-		t.Errorf("decoder refused to build: %v, %d bytes", err, len(out))
-	}
+	noPanic(t, "decoder", func() {
+		if out, err := DecompressPayload(f, CompZstd, 0); err == nil || out != nil {
+			t.Errorf("decoder refused to build: %v, %d bytes", err, len(out))
+		}
+	})
 }
 
 // A declared content size past the bound is refused before a decoder exists:
