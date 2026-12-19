@@ -19,7 +19,7 @@ func l5Payload(n int) []byte {
 func TestL5_UImageCompressionRoundTrip(t *testing.T) {
 	raw := l5Payload(3000)
 	in := put(t, "in.bin", raw)
-	for _, comp := range []string{"gzip", "bzip2", "lz4", "zstd"} {
+	for _, comp := range []string{"gzip", "bzip2", "lzma", "lzo", "lz4", "zstd"} {
 		o := out(t)
 		if _, _, err := runCmd(t, "-I", "binary", "--base", "0x8000", "-O", "uimage", "--uimage-comp", comp, "--uimage-arch", "arm", "--entry", "0x8000", "-o", o, in); err != nil {
 			t.Fatalf("%s: %v", comp, err)
