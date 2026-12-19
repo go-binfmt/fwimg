@@ -263,7 +263,7 @@ manifest) and fwimg verify --manifest FILE IMAGE checks an image against one.`,
 	fl.BoolVar(&o.noVerify, "no-verify", false, "do not read the output back and compare it with the image (the check is on by default)")
 	fl.StringVar(&o.timeFlag, "time", "", "uimage creation time in seconds, decimal or 0x-hex (default: SOURCE_DATE_EPOCH when set, else 0)")
 	fl.StringVar(&o.manifest, "manifest", "", "write a JSON manifest of the image (schema manifest-1) to this file, after the output is written and checked")
-	fl.StringVar(&o.uimageComp, "uimage-comp", "none", "uimage payload compression: none, gzip, lz4 (the payload is compressed here, mkimage does not)")
+	fl.StringVar(&o.uimageComp, "uimage-comp", "none", "uimage payload compression: none, gzip, bzip2, lz4 (the payload is compressed here, mkimage does not)")
 	fl.StringVar(&o.uf2Family, "uf2-family", "", "UF2 family: a name of utils/uf2families.json (rp2040, samd21, ...) or a number; none by default")
 	fl.IntVar(&o.verilogWidth, "verilog-data-width", 1, "Verilog data width in bytes, 1 to 8 (objcopy's name); also how a Verilog input is read")
 	fl.StringVar(&o.verilogEndian, "verilog-endian", "", "Verilog byte order within a word: little or big (default: big for a big-endian ELF, else little); also for a Verilog input")
