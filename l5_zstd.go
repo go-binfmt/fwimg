@@ -103,8 +103,9 @@ func zstdDecompress(payload []byte, limit uint64) ([]byte, error) {
 		return nil, fmt.Errorf("%w: the zstd payload expands past %d bytes", ErrTooLarge, limit)
 	}
 	// The decoder refuses a frame whose window exceeds its memory bound, even
-	// when the content is a few bytes, so the bound has a floor of the smallest
-	// window an encoder writes by default for a small input (1 MiB). The output
+	// when the content is a few bytes, so the bound has a floor of 1 MiB (the
+	// window of this package's own encoder; a piped `zstd -3` writes 2 MiB, which
+	// the README documents as refused under a small --max-size). The output
 	// is checked against the exact limit below. What is bounded is the decoded
 	// size (max(limit, 1 MiB)) and the window; the output grows by append, so old
 	// and new buffers coexist and the peak is a small multiple of the limit

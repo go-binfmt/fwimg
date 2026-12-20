@@ -9,10 +9,10 @@
 Turn an ELF executable into the image a fixed-address target loads: a **flat
 binary** (`objcopy -O binary`), a **Motorola S-record** (`objcopy -O srec`), an
 **Intel HEX** file (`objcopy -O ihex`), a legacy **U-Boot uImage**
-(`mkimage`, optionally gzip, bzip2, lz4 or zstd compressed), a **UF2** file (`uf2conv.py`)
+(`mkimage`, optionally gzip, bzip2, lzma, lzo, lz4 or zstd compressed), a **UF2** file (`uf2conv.py`)
 or a **Verilog hex** memory file (`objcopy -O verilog`). Pure Go (plus
-hamadryad's cobra-compatible API for the CLI, the lz4 library and
-`klauspost/compress/zstd`), no binutils,
+hamadryad's cobra-compatible API for the CLI, the lz4 library,
+`go-compressions/xz` and `lzo`, and `klauspost/compress/zstd`), no binutils,
 no U-Boot tools, static binaries for Linux, macOS, the BSDs and Windows.
 
 ```
@@ -114,11 +114,17 @@ fwimg -I uf2 -O binary -o fw.bin fw.uf2
 fwimg -I verilog --verilog-data-width 4 -O ihex -o fw.hex mem.hex
 ```
 
-* **`--uimage-comp none|gzip|bzip2|lz4|zstd`** compresses the payload and sets `ih_comp`
-  (gzip 1, bzip2 2, lz4 5, zstd 6; bzip2 is one `BZh9` stream written by
+* **`--uimage-comp none|gzip|bzip2|lzma|lzo|lz4|zstd`** compresses the payload and sets `ih_comp`
+  (gzip 1, bzip2 2, lzma 3, lzo 4, lz4 5, zstd 6; bzip2 is one `BZh9` stream written by
   `go-compressions/bzip2`, read back by `compress/bzip2`; zstd is one frame
   written and read by `klauspost/compress/zstd`, bytes after the frame are
-  refused although U-Boot ignores them); `ih_size` and the data CRC cover the compressed bytes, as
+  refused although U-Boot ignores them; lzma is the `.lzma` (LZMA_Alone) file
+  `xz --format=lzma` writes, with `go-compressions/xz`, preset 6 and a
+  dictionary of the payload size rounded up to a power of two between 4 KiB and
+  8 MiB; lzo is an lzop file, one adler32 per block, written and read by
+  `go-compressions/lzo`; both refuse what U-Boot ignores: trailing bytes, and
+  for lzo a bad block or header checksum, a method, flag or multipart file
+  its walker does not read); `ih_size` and the data CRC cover the compressed bytes, as
   mkimage does. The gzip stream is reproducible (no time, no name, a fixed
   level). Reading a compressed uImage decompresses it, bounded by `--max-size`
   (a decompression bomb is refused, not expanded). A zstd frame whose window
@@ -245,7 +251,7 @@ nothing to do with it. `pectl objcopy` uses this module.
 
 An ELF header says where each segment lives and how big it is; none of that is
 checked by the format. `Flatten` and the encoders refuse, with an error that wraps
-a sentinel (`errors.Is`) and with nothing allocated for it:
+a sentinel (`errors.Is`) and, for the segment checks, before the image is allocated:
 
 | input | refusal |
 |---|---|
@@ -260,12 +266,13 @@ a sentinel (`errors.Is`) and with nothing allocated for it:
 | an Intel HEX or S-record file with a bad checksum, no end record, records after it, overlapping records or data past 4 GiB | `ErrChecksum`, `ErrSyntax`, `ErrOverlap`, `ErrAddrOverflow`, with the line number |
 | text with records scattered far apart (each piece costs the decoder) | `ErrTooLarge`: data bytes plus 16 bytes per separate piece count against `DecodeOptions.MaxSize` |
 | a uImage with a bad header or data CRC, an `ih_size` past the file, or a multi-file table that does not end inside the payload | `ErrFormat` / `ErrRange` |
-| a gzip, bzip2, lz4 or zstd uImage payload that expands past the limit (a bomb), or is not a valid stream | `ErrTooLarge` (the decoded size is bounded by the limit and a zstd window by the limit with a 1 MiB floor; the output grows by append, so the peak memory is a small multiple of the limit, about 790 MB at the 256 MiB default, not the limit itself) / `ErrSyntax` |
+| a gzip, bzip2, lzma, lzo, lz4 or zstd uImage payload that expands past the limit (a bomb), or is not a valid stream | `ErrTooLarge` (the decoded size is bounded by the limit, a zstd window and an lzma dictionary by the limit with a 1 MiB and a 4 KiB floor, and a stated lzma size or lzo block size past the limit is refused before decoding; the output grows by append, so the peak memory is a small multiple of the limit, not the limit itself: measured on linux/amd64 at the 256 MiB default, with a 59 KB lzma bomb (400 MiB of zeros, 512 MiB header dictionary) the peak resident set was 831 MiB under `GOMEMLIMIT=64MiB` and about 1.1 GiB at the default GC setting, 472 MiB for a 1.6 MB lzo bomb and 575 MiB for a 0.4 MB gzip bomb under that limit) / `ErrSyntax` |
 | a UF2 file with bad magics, a payload size past 476, a block number or count that disagrees, an unknown flag, or an address that wraps | `ErrFormat` / `ErrSyntax` / `ErrAddrOverflow` |
 | a Verilog hex file with a bad digit, an unterminated comment, a token wider than the word, overlapping data or an address past 2^64 | `ErrSyntax` / `ErrOverlap` / `ErrAddrOverflow` |
 
 Every one of these has a test that asserts the refusal; the memory bomb runs under
-a memory limit and asserts that nothing is allocated. Sizes are `int` on 32-bit
+a memory limit and asserts the refusal (the zstd bomb with no content size is
+bounded by an allocation cap in its test, not a memory limit). Sizes are `int` on 32-bit
 platforms, so CI runs the whole suite as `GOARCH=386` (native) and `s390x` (big
 endian, under qemu). `FuzzFlatten` feeds arbitrary bytes to the parser and checks
 that whatever is accepted survives the SREC and IHEX encoders byte for byte;

@@ -2,7 +2,36 @@
 
 Versions are `vMAJOR.MINOR.PATCH`; below v1 a breaking change bumps the MINOR.
 
-## Unreleased
+## v0.15.0
+
+Released 2026-12-20 (go-binfmt/fwimg#71).
+
+* `--uimage-comp lzma` and `--uimage-comp lzo`: legacy uImages with `ih_comp` 3
+  (`IH_COMP_LZMA`) and 4 (`IH_COMP_LZO`, include/image.h:254-255), written and
+  read with `go-compressions/xz` v0.4.1 and `go-compressions/lzo` v0.5.0 (new
+  dependencies). lzma is the `.lzma` file `xz --format=lzma` writes (preset 6,
+  dictionary = payload size rounded up to a power of two in 4 KiB..8 MiB, end
+  marker); lzo is an lzop file with adler32 block checksums. Reading follows the
+  U-Boot containers (lib/lzma/LzmaTools.c, lib/lzo/lzo1x_decompress.c:45-139)
+  but refuses what the device ignores: bytes after the stream or the lzo
+  terminator, a bad lzo block or header checksum, an lzma properties byte above
+  224 (U-Boot refuses that one too). lzop files written with `-F` (no
+  checksum), a compressed-data checksum (flags 0x2 and 0x200), `--filter`, multipart files and the extra-field flag are
+  refused, because U-Boot skips exactly one checksum word per block and would
+  misparse them; lzop's default, `-1` to `-9`, `-n`, `--crc32` and a pipe are
+  read. A stated size or block size past `--max-size` is refused before decoding;
+  a bomb is `ErrTooLarge`, damage `ErrSyntax`. Differential tests against
+  `xz --format=lzma` (byte-identical, plus `xz -d`) and `lzop` (`-t`, `-dc`, and
+  reading lzop's own file), bomb tests under a memory limit, fuzz corpus entries.
+* A 32-bit `int` overflow in the lzo block scratch size is refused (`ErrTooLarge`)
+  instead of panicking.
+* `README.md` and the zstd entry below no longer say nothing is allocated for a
+  refusal; the zstd bomb with no content size is checked by an allocation cap.
+* CI installs `xz-utils` and `lzop` for the differential lane.
+
+## v0.14.0
+
+Released 2026-12-19 (go-binfmt/fwimg#68).
 
 * `--uimage-comp zstd`: a Zstandard-compressed legacy uImage (`ih_comp` 6,
   `IH_COMP_ZSTD`, include/image.h:257), written and read with

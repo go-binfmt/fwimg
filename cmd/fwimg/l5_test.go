@@ -19,7 +19,7 @@ func l5Payload(n int) []byte {
 func TestL5_UImageCompressionRoundTrip(t *testing.T) {
 	raw := l5Payload(3000)
 	in := put(t, "in.bin", raw)
-	for _, comp := range []string{"gzip", "bzip2", "lz4", "zstd"} {
+	for _, comp := range []string{"gzip", "bzip2", "lzma", "lzo", "lz4", "zstd"} {
 		o := out(t)
 		if _, _, err := runCmd(t, "-I", "binary", "--base", "0x8000", "-O", "uimage", "--uimage-comp", comp, "--uimage-arch", "arm", "--entry", "0x8000", "-o", o, in); err != nil {
 			t.Fatalf("%s: %v", comp, err)
@@ -152,8 +152,8 @@ func TestL5_FlagRefusals(t *testing.T) {
 		want string
 	}{
 		"comp without uimage":        {[]string{"-O", "srec", "--uimage-comp", "gzip"}, "only for -O uimage"},
-		"unknown comp":               {[]string{"-O", "uimage", "--uimage-comp", "lzma", "--uimage-arch", "arm", "--entry", "0"}, "lzma"},
-		"unknown comp, other format": {[]string{"-O", "srec", "--uimage-comp", "lzma"}, "lzma"},
+		"unknown comp":               {[]string{"-O", "uimage", "--uimage-comp", "xz", "--uimage-arch", "arm", "--entry", "0"}, "xz"},
+		"unknown comp, other format": {[]string{"-O", "srec", "--uimage-comp", "xz"}, "xz"},
 		"family without uf2":         {[]string{"-O", "srec", "--uf2-family", "rp2040"}, "only for -O uf2"},
 		"unknown family":             {[]string{"-O", "uf2", "--uf2-family", "nosuchchip"}, "nosuchchip"},
 		"zero family":                {[]string{"-O", "uf2", "--uf2-family", "0"}, "non-zero"},

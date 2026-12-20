@@ -106,7 +106,21 @@ func uimageCompSeeds() map[string][]byte {
 	two := must(fwimg.UImage(append(append([]byte{}, frame...), frame...), fwimg.UImageOptions{Load: 0x8000, Entry: 0x8000, Name: "c", Comp: fwimg.CompZstd, Time: 1700000000}))
 	unknown := must(fwimg.UImage([]byte("zz"), fwimg.UImageOptions{Comp: 99}))
 	zeros := make([]byte, 1<<20)
+	trailing := func(comp byte) []byte {
+		p := append(must(fwimg.CompressPayload(text, comp)), 'x', 'y')
+		return must(fwimg.UImage(p, fwimg.UImageOptions{Load: 0x8000, Entry: 0x8000, Name: "c", Comp: comp, Time: 1700000000}))
+	}
 	return map[string][]byte{
+		"valid-lzma":          img(text, fwimg.CompLZMA),
+		"valid-lzma-empty":    img(nil, fwimg.CompLZMA),
+		"bad-lzma":            must(fwimg.UImage([]byte("\xffnot lzma"), fwimg.UImageOptions{Comp: fwimg.CompLZMA})),
+		"bomb-lzma":           img(zeros, fwimg.CompLZMA),
+		"trailing-lzma":       trailing(fwimg.CompLZMA),
+		"valid-lzo":           img(text, fwimg.CompLZO),
+		"valid-lzo-empty":     img(nil, fwimg.CompLZO),
+		"bad-lzo":             must(fwimg.UImage([]byte("not lzo"), fwimg.UImageOptions{Comp: fwimg.CompLZO})),
+		"bomb-lzo":            img(zeros, fwimg.CompLZO),
+		"trailing-lzo":        trailing(fwimg.CompLZO),
 		"valid-gzip":          img(text, fwimg.CompGzip),
 		"valid-lz4":           img(text, fwimg.CompLZ4),
 		"valid-bzip2":         img(text, fwimg.CompBzip2),

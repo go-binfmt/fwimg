@@ -202,9 +202,10 @@ func UImageImage(data []byte) (*Image, error) {
 
 // UImageImageOpts is UImageImage with the bound on the decompressed payload in
 // opts.MaxSize. A payload that expands past it is refused (ErrTooLarge), and
-// one compressed with a container this package cannot read (lzma, lzo)
-// is ErrFormat; gzip, bzip2, lz4 and zstd are read. The Image's UImage header is the stored one: Size and
-// DataCRC describe the compressed bytes.
+// one compressed with a codec this package does not read (an unknown ih_comp)
+// is ErrFormat; gzip, bzip2, lzma, lzo, lz4 and zstd are read. The Image's
+// UImage header is the stored one: Size and DataCRC describe the compressed
+// bytes.
 func UImageImageOpts(data []byte, opts DecodeOptions) (*Image, error) {
 	im, err := UImageStored(data)
 	if err != nil {
