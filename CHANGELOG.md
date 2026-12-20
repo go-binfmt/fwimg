@@ -2,13 +2,27 @@
 
 Versions are `vMAJOR.MINOR.PATCH`; below v1 a breaking change bumps the MINOR.
 
+## v0.15.1
+
+* `go-compressions/bzip2` v0.2.0 to v0.2.1 and `go-compressions/lzo` v0.5.0 to
+  v0.5.1. The written bytes can change: lzo output is about 1.8 % larger, and
+  bzip2 output differs only on some periodic blocks. Both still round-trip and
+  pass the differential tests.
+* CHANGELOG v0.15.0 corrected: only the checksum flags (`-F`, flags 0x2 and
+  0x200) are refused because U-Boot skips exactly one checksum word per block
+  and would misparse them. `--filter`, multipart files and the extra-field flag
+  are refused for a different reason: they are lzop features this container
+  does not implement, not a checksum-word matter.
+
+Refs #66.
+
 ## v0.15.0
 
 Released 2026-12-20 (go-binfmt/fwimg#71).
 
 * `--uimage-comp lzma` and `--uimage-comp lzo`: legacy uImages with `ih_comp` 3
   (`IH_COMP_LZMA`) and 4 (`IH_COMP_LZO`, include/image.h:254-255), written and
-  read with `go-compressions/xz` v0.4.1 and `go-compressions/lzo` v0.5.0 (new
+  read with `go-compressions/xz` v0.4.1 and `go-compressions/lzo` v0.5.0 (v0.5.1 since v0.15.1) (new
   dependencies). lzma is the `.lzma` file `xz --format=lzma` writes (preset 6,
   dictionary = payload size rounded up to a power of two in 4 KiB..8 MiB, end
   marker); lzo is an lzop file with adler32 block checksums. Reading follows the
@@ -16,9 +30,10 @@ Released 2026-12-20 (go-binfmt/fwimg#71).
   but refuses what the device ignores: bytes after the stream or the lzo
   terminator, a bad lzo block or header checksum, an lzma properties byte above
   224 (U-Boot refuses that one too). lzop files written with `-F` (no
-  checksum), a compressed-data checksum (flags 0x2 and 0x200), `--filter`, multipart files and the extra-field flag are
-  refused, because U-Boot skips exactly one checksum word per block and would
-  misparse them; lzop's default, `-1` to `-9`, `-n`, `--crc32` and a pipe are
+  checksum) and a compressed-data checksum (flags 0x2 and 0x200) are refused,
+  because U-Boot skips exactly one checksum word per block and would misparse
+  them; `--filter`, multipart files and the extra-field flag are refused as
+  unsupported lzop features (corrected in v0.15.1); lzop's default, `-1` to `-9`, `-n`, `--crc32` and a pipe are
   read. A stated size or block size past `--max-size` is refused before decoding;
   a bomb is `ErrTooLarge`, damage `ErrSyntax`. Differential tests against
   `xz --format=lzma` (byte-identical, plus `xz -d`) and `lzop` (`-t`, `-dc`, and
