@@ -13,6 +13,7 @@ Versions are `vMAJOR.MINOR.PATCH`; below v1 a breaking change bumps the MINOR.
   and would misparse them. `--filter`, multipart files and the extra-field flag
   are refused for a different reason: they are lzop features this container
   does not implement, not a checksum-word matter.
+* `cmd/fwimg/zz_hamadryad_prebuilt.go` regenerated with `hamadryad gen`.
 
 Refs #66.
 
