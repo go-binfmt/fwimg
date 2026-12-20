@@ -2,7 +2,9 @@
 
 Versions are `vMAJOR.MINOR.PATCH`; below v1 a breaking change bumps the MINOR.
 
-## v0.15.0 (unreleased)
+## v0.15.0
+
+Released 2026-12-20 (go-binfmt/fwimg#71).
 
 * `--uimage-comp lzma` and `--uimage-comp lzo`: legacy uImages with `ih_comp` 3
   (`IH_COMP_LZMA`) and 4 (`IH_COMP_LZO`, include/image.h:254-255), written and
