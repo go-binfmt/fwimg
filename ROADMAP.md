@@ -157,7 +157,8 @@ construction.
 Step 1 shipped as fdt v0.1.0, step 2 as fwimg v0.9.0 (CHANGELOG). Two facts
 measured against mkimage 2026.10 while pinning the layout: `-E` pads every image
 to 8 bytes (not 4) and `-p` pads the structure to 8; the structure is padded to 4
-otherwise. Open: signing (a design note first).
+otherwise. Open: signing and signature verification, designed in
+[docs/fit-signing.md](docs/fit-signing.md) (design accepted, decisions of 2026-12-21).
 
 1. New repository `go-binfmt/fdt`: DTB v17 reader and writer (spec-notes
    §7), fuzzed, differentially tested against `dtc -I dtb -O dts` and
@@ -166,4 +167,4 @@ otherwise. Open: signing (a design note first).
    §5.2–5.11), embedded and external data (`-E` layout pinned by a
    differential test against `mkimage -E`, spec-notes §6); `fwimg verify`
    with a regression case per FIT CVE listed in spec-notes §6. Signing is
-   out of scope until a separate design note.
+   out of scope here: [docs/fit-signing.md](docs/fit-signing.md).
