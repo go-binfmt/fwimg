@@ -134,6 +134,22 @@ fwimg -I verilog --verilog-data-width 4 -O ihex -o fw.hex mem.hex
   `--long=31` frame at any limit. `info`, `verify` and
   `--json` describe the decompressed program; the listing keeps the header as
   stored.
+  **Speed of lzo.** fwimg's benchmark (`internal/bench`) has an lzo row, which
+  times fwimg writing a whole uImage with `--uimage-comp lzo` (ELF in, file out)
+  against `lzop -3` compressing a flat file (compression only; the mkimage wrap
+  is not counted on that side), but no figure from it is published here. The published figures are those of
+  the library, `go-compressions/lzo` v0.7.0
+  (README, "Several cores": `offload-ccdps-4`, median of 11 interleaved rounds,
+  256 KiB blocks, one core, against the distro `lzop` 1.04 run as a process): on
+  Go source (33.6 MB) and on a `go` binary (17.3 MB), compression is
+  0.70x and 0.68x of `lzop -1`, and decompression is 2.5x lzop on the
+  Go source and 2.3x on the binary. The "1.1x to 1.6x" that the description of
+  go-binfmt/fwimg#71 gave for writing lzo is withdrawn: it was a process wall
+  time including process start-up, against an `lzop` unpacked into a user
+  directory, on fixtures the description does not describe, and the library's own
+  table does not support it for compression. This module still pins
+  `go-compressions/lzo` v0.5.1 (`go.mod`), so those figures describe the library
+  at v0.7.0, not this binary.
 * **`-O uf2`** writes 256-byte-payload blocks (`uf2conv.py`'s layout). A block
   is cut where the next segment starts and each block is padded with zeros, so
   the last block of an image that is not a multiple of 256 carries the padding.
